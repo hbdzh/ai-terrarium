@@ -3,12 +3,12 @@
   <h1>AI Terrarium · AI 生态观察箱</h1>
   <p>基于 Tauri v2、Vue 3 与 Rust 构建的跨端多智能体自主演化与观察应用。</p>
   <p>
-    <a href="https://github.com/hbdzh/ai-terrarium/releases/tag/v0.3.2"><img src="https://img.shields.io/badge/release-v0.3.2-007aff?style=flat-square" alt="Release v0.3.2" /></a>
+    <a href="https://github.com/hbdzh/ai-terrarium/releases/tag/v0.4.0"><img src="https://img.shields.io/badge/release-v0.4.0-007aff?style=flat-square" alt="Release v0.4.0" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-25a477?style=flat-square" alt="Apache 2.0 License" /></a>
     <img src="https://img.shields.io/badge/Tauri-v2-24c8db?style=flat-square" alt="Tauri v2" />
   </p>
   <p>
-    <a href="https://github.com/hbdzh/ai-terrarium/releases/tag/v0.3.2">下载 v0.3.2</a> ·
+    <a href="https://github.com/hbdzh/ai-terrarium/releases/tag/v0.4.0">下载 v0.4.0</a> ·
     <a href="#主要功能">主要功能</a> ·
     <a href="#平台支持与体验">平台支持</a> ·
     <a href="#从源码构建">从源码构建</a> ·
@@ -49,14 +49,14 @@
 
 ## 下载与平台支持
 
-最新版本：**[v0.3.2](https://github.com/hbdzh/ai-terrarium/releases/tag/v0.3.2)**
+最新版本：**[v0.4.0](https://github.com/hbdzh/ai-terrarium/releases/tag/v0.4.0)**
 
 | 平台 | 最新预编译包 | 适配说明 |
 | --- | --- | --- |
-| **macOS** (`Apple Silicon / arm64`) | [ai-terrarium-v0.3.2-macos-arm64.dmg](https://github.com/hbdzh/ai-terrarium/releases/download/v0.3.2/ai-terrarium-v0.3.2-macos-arm64.dmg) | 启用透明窗口与白色轻磨砂侧边栏；未经过 Apple Developer ID 公证，首次打开若受拦截请在「系统设置 → 隐私与安全性」中选择仍要打开 |
-| **HarmonyOS** (`arm64` · 手机 / 平板 / PC) | [ai-terrarium-v0.3.2-ohos-arm64.hap](https://github.com/hbdzh/ai-terrarium/releases/download/v0.3.2/ai-terrarium-v0.3.2-ohos-arm64.hap) | 手机/平板采用纯色不透明与系统安全区适配，PC (`2in1`) 开启透明磨砂背景；当前使用本地开发证书签名，安装受签名 Profile 设备限制或需自行重签名 |
-| **Windows** (`x64`) | [ai-terrarium-v0.2.0-windows-x64.exe](https://github.com/hbdzh/ai-terrarium/releases/download/v0.2.0/ai-terrarium-v0.2.0-windows-x64.exe) *(v0.2.0)* | 支持 Windows 11 Mica 材质与无边框 Snap 布局标题栏；`v0.3.2` 可由源码构建，未代码签名 |
-| **Android** (`arm64`) | [ai-terrarium-v0.2.0-android-arm64.apk](https://github.com/hbdzh/ai-terrarium/releases/download/v0.2.0/ai-terrarium-v0.2.0-android-arm64.apk) *(v0.2.0)* | 支持手机、折叠屏与平板横屏双栏响应式布局；`v0.3.2` 可由源码构建，当前为调试签名 |
+| **macOS** (`Apple Silicon / arm64`) | [ai-terrarium-v0.4.0-macos-arm64.dmg](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.0/ai-terrarium-v0.4.0-macos-arm64.dmg) | 启用透明窗口与白色轻磨砂侧边栏；未经过 Apple Developer ID 公证，首次打开若受拦截请在「系统设置 → 隐私与安全性」中选择仍要打开 |
+| **HarmonyOS** (`arm64` · 手机 / 平板 / PC) | [ai-terrarium-v0.4.0-ohos-arm64.hap](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.0/ai-terrarium-v0.4.0-ohos-arm64.hap) | 手机/平板采用纯色不透明与系统安全区适配，PC (`2in1`) 开启透明磨砂背景；当前使用本地开发证书签名，安装受签名 Profile 设备限制或需自行重签名 |
+| **Windows** (`x64`) | [ai-terrarium-v0.2.0-windows-x64.exe](https://github.com/hbdzh/ai-terrarium/releases/download/v0.2.0/ai-terrarium-v0.2.0-windows-x64.exe) *(v0.2.0)* | 支持 Windows 11 Mica 材质与无边框 Snap 布局标题栏；`v0.4.0` 可由源码构建，未代码签名 |
+| **Android** (`arm64`) | [ai-terrarium-v0.2.0-android-arm64.apk](https://github.com/hbdzh/ai-terrarium/releases/download/v0.2.0/ai-terrarium-v0.2.0-android-arm64.apk) *(v0.2.0)* | 支持手机、折叠屏与平板横屏双栏响应式布局；`v0.4.0` 可由源码构建，当前为调试签名 |
 
 <a id="从源码构建"></a>
 

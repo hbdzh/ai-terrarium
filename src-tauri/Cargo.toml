@@ -1,6 +1,6 @@
 [package]
 name = "ai-terrarium"
-version = "0.3.2"
+version = "0.4.0"
 description = "AI Terrarium - Dual-Agent Autonomous Evolution Space"
 authors = ["AI Terrarium"]
 edition = "2021"
