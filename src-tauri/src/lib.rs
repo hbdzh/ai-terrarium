@@ -1359,7 +1359,7 @@ pub fn run() {
             if let Some(win) = app.get_webview_window("main") {
                 win_chrome::setup_windows_chrome(&win, &initial_theme);
             }
-            // On macOS, apply flat matte Popover vibrancy with Active state so frosted translucency stays visible without macOS 26 Liquid Glass glossy rim on Effect::Sidebar
+            // On macOS, apply flat matte FullScreenUI vibrancy with Active state (~50% frosted translucency in light & dark mode without macOS 26 Liquid Glass glossy rim on Effect::Sidebar)
             #[cfg(target_os = "macos")]
             if let Some(win) = app.get_webview_window("main") {
                 use tauri::window::{Effect, EffectState, EffectsBuilder};
@@ -1371,7 +1371,7 @@ pub fn run() {
                 let _ = win.set_theme(t);
                 let _ = win.set_effects(
                     EffectsBuilder::new()
-                        .effect(Effect::Popover)
+                        .effect(Effect::FullScreenUI)
                         .state(EffectState::Active)
                         .build(),
                 );
