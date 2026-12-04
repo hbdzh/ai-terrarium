@@ -159,12 +159,8 @@ const headerHorizontalPadding = computed(() => {
 
   const pr =
     props.hideInspectorToggle && !props.inspectorOpen
-      ? isMobileOS
-        ? "pr-[calc(52px+var(--safe-right,0px))]"
-        : "pr-[52px]"
-      : isMobileOS
-        ? "pr-[calc(0.875rem+var(--safe-right,0px))]"
-        : "pr-3 md:pr-4";
+      ? "pr-[52px]"
+      : "pr-3 md:pr-4";
 
   return `${pl} ${pr}`;
 });
@@ -289,19 +285,21 @@ const headerHorizontalPadding = computed(() => {
         v-if="isDesktopOrWideTablet"
         type="button"
         @click="triggerHaptic('light'); emit('openUsagePanel')"
-        class="hidden @[580px]:flex items-center gap-1.5 h-7 px-2 rounded-lg text-[12px] text-slate-400 hover:text-slate-600 hover:bg-black/[0.05] active:bg-black/[0.08] transition-colors cursor-pointer shrink-0 mr-1 outline-none"
+        class="hidden @[300px]:flex items-center gap-1.5 h-7 px-1.5 @[420px]:px-2 rounded-lg text-[12px] text-slate-400 hover:text-slate-600 hover:bg-black/[0.05] active:bg-black/[0.08] transition-colors cursor-pointer shrink-0 mr-0.5 outline-none"
         :title="
           tokenBudget > 0
             ? `总轮数 ${experiment?.totalTurns ?? 0} · Token ${(experiment?.totalTokens ?? 0).toLocaleString()} / ${tokenBudget.toLocaleString()} (${budgetPct}%) · 记忆 ${contextUsagePct ?? 0}%（点击查看费用统计）`
             : `总轮数 ${experiment?.totalTurns ?? 0} · 累计 ${(experiment?.totalTokens ?? 0).toLocaleString()} Tokens（点击查看费用统计）`
         "
       >
-        <span class="tabular-nums font-medium text-slate-500">{{ experiment?.totalTurns ?? 0 }} 轮</span>
-        <span class="text-slate-300">·</span>
-        <span class="tabular-nums" :class="budgetPct >= 100 ? 'text-rose-600 font-medium' : ''">{{ formattedTokens }}</span>
+        <span class="hidden @[420px]:inline tabular-nums font-medium text-slate-500">{{ experiment?.totalTurns ?? 0 }} 轮</span>
+        <span class="hidden @[420px]:inline text-slate-300">·</span>
+        <span class="tabular-nums" :class="budgetPct >= 100 ? 'text-rose-600 font-medium' : ''">
+          {{ formattedTokens }}<span class="@[580px]:hidden"> tok</span>
+        </span>
         <template v-if="contextUsagePct !== null && contextUsagePct !== undefined">
-          <span class="text-slate-300">·</span>
-          <span class="tabular-nums" :class="contextUsagePct >= compactionThreshold ? 'text-rose-500 font-medium' : ''">
+          <span class="hidden @[580px]:inline text-slate-300">·</span>
+          <span class="hidden @[580px]:inline tabular-nums" :class="contextUsagePct >= compactionThreshold ? 'text-rose-500 font-medium' : ''">
             {{ contextUsagePct }}%
           </span>
         </template>
@@ -480,7 +478,7 @@ const headerHorizontalPadding = computed(() => {
           type="button"
           @click="triggerHaptic('light'); emit('openScript')"
           class="flex items-center justify-center gap-1.5 rounded-lg text-[12px] font-medium text-slate-600 hover:text-[#1D1D1F] hover:bg-black/[0.05] transition-colors outline-none"
-          :class="inTitlebar ? 'w-7 h-7' : 'h-8 px-2.5'"
+          :class="inTitlebar ? 'w-7 h-7' : 'h-8 px-2 @[560px]:px-2.5'"
           :title="`编辑本局剧本、标签与角色设定（${agents.length} 位）`"
         >
           <ScrollText class="w-3.5 h-3.5 text-slate-500" />
@@ -495,7 +493,7 @@ const headerHorizontalPadding = computed(() => {
           @click="triggerHaptic('light'); emit('toggleBlindGuess')"
           class="flex items-center justify-center gap-1 rounded-lg text-[12px] font-medium transition-colors outline-none"
           :class="[
-            inTitlebar ? 'w-7 h-7' : 'h-8 px-2.5',
+            inTitlebar ? 'w-7 h-7' : 'h-8 px-2 @[640px]:px-2.5',
             blindGuessMode
               ? 'bg-[var(--ds-accent-soft)] text-[var(--ds-accent)]'
               : 'text-slate-500 hover:text-[#1D1D1F] hover:bg-black/[0.05]',

@@ -1715,7 +1715,7 @@ async function copyRawPrompt() {
     class="relative h-dvh w-screen flex flex-col overflow-hidden text-[#1D1D1F]"
     :class="[
       (isWindows || isMacOS) ? 'bg-transparent' : isMobileOS && isDesktopSidebar && desktopLeftSidebarOpen ? 'bg-[#F9F9FB]' : 'bg-white',
-      isMobileOS ? 'pl-[var(--safe-left,0px)] pr-[var(--safe-right,0px)]' : '',
+      isMobileOS ? 'pl-[var(--safe-left,0px)]' : '',
     ]"
   >
     <WindowsTitleBar
@@ -1863,6 +1863,7 @@ async function copyRawPrompt() {
         class="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-white"
         :class="[
           !isMobileOS ? 'transition-[border-radius] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]' : '',
+          isMobileOS ? 'pr-[var(--safe-right,0px)]' : '',
           isWindows
             ? isDesktopSidebar && desktopLeftSidebarOpen
               ? 'md:rounded-tl-[12px] md:border-t md:border-l md:border-black/[0.06] md:shadow-[0_1px_14px_rgba(0,0,0,0.03)]'
@@ -2057,7 +2058,7 @@ async function copyRawPrompt() {
                 class="@container flex items-center justify-between gap-1.5 bg-white shrink-0 select-none"
                 :class="
                   isMobileOS
-                    ? 'pt-[var(--safe-top,env(safe-area-inset-top))] min-h-[calc(46px+var(--safe-top,0px))] pl-2.5 pr-[calc(0.75rem+var(--safe-right,0px))]'
+                    ? 'pt-[var(--safe-top,env(safe-area-inset-top))] min-h-[calc(46px+var(--safe-top,0px))] pl-2.5 pr-3'
                     : 'h-[46px] pl-3 pr-3.5'
                 "
               >

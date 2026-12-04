@@ -240,7 +240,14 @@ function roomMemberNames(memberIds: string[]): string {
 </script>
 
 <template>
-  <div class="shrink-0 px-3 sm:px-5 md:px-8 pb-[calc(0.65rem+var(--safe-bottom,env(safe-area-inset-bottom)))] md:pb-5 pt-0 z-10">
+  <div
+    class="shrink-0 px-3 sm:px-5 md:px-8 pt-0 z-10"
+    :class="
+      isMobileOS
+        ? 'pb-[calc(0.65rem+var(--safe-bottom,env(safe-area-inset-bottom)))]'
+        : 'pb-[calc(0.65rem+var(--safe-bottom,env(safe-area-inset-bottom)))] md:pb-5'
+    "
+  >
     <!-- Board Modification Approval Banner -->
     <Transition
       enter-active-class="transition duration-200 ease-out"

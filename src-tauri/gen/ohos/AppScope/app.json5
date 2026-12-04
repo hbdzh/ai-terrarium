@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.aiterrarium.lp",
     "vendor": "",
-    "versionCode": 4,
-    "versionName": "0.3.1",
+    "versionCode": 5,
+    "versionName": "0.3.2",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }
