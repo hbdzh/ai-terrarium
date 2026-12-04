@@ -13,11 +13,14 @@ use crate::models::{
     ExperimentSummary, ObserverNote, PresetTemplate, RelationshipEdge, SpeakerRole,
     TimelineMessage, TurnSnapshot, UiPrefs, DEFAULT_CORE_ENGINE_PROMPT,
 };
+use crate::pricing::{ModelPriceEntry, PricingCatalog};
 use crate::sanitizer::strip_think_tags;
 
 const CORE_ENGINE_PROMPT_KEY: &str = "core_engine_prompt";
 const UI_PREFS_KEY: &str = "ui_prefs";
 const API_PROFILES_KEY: &str = "api_profiles";
+const PRICING_CATALOG_KEY: &str = "pricing_catalog_v1";
+const PRICING_OVERRIDES_KEY: &str = "pricing_overrides_v1";
 
 pub struct Database {
     conn: Mutex<Connection>,
@@ -434,8 +437,29 @@ impl Database {
     }
 
     pub fn save_ui_prefs(&self, prefs: &UiPrefs) -> Result<()> {
+        self.save_setting_json(UI_PREFS_KEY, prefs)
+    }
+
+    fn get_setting_json<T: serde::de::DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
+        let conn = self.read_conn_guard();
+        let val: Option<String> = conn
+            .query_row(
+                "SELECT value FROM app_settings WHERE key = ?1",
+                params![key],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(json) = val {
+            if let Ok(parsed) = serde_json::from_str::<T>(&json) {
+                return Ok(Some(parsed));
+            }
+        }
+        Ok(None)
+    }
+
+    fn save_setting_json<T: serde::Serialize>(&self, key: &str, value: &T) -> Result<()> {
         let now = Utc::now().to_rfc3339();
-        let json = serde_json::to_string(prefs)?;
+        let json = serde_json::to_string(value)?;
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO app_settings (key, value, updated_at)
@@ -443,9 +467,38 @@ impl Database {
              ON CONFLICT(key) DO UPDATE SET
                 value = excluded.value,
                 updated_at = excluded.updated_at",
-            params![UI_PREFS_KEY, json, now],
+            params![key, json, now],
         )?;
         Ok(())
+    }
+
+    pub fn get_pricing_catalog(&self) -> Result<PricingCatalog> {
+        let mut catalog = self
+            .get_setting_json::<PricingCatalog>(PRICING_CATALOG_KEY)?
+            .unwrap_or_default();
+        if catalog.entries.is_empty() {
+            catalog.entries = crate::pricing::builtin_fallback_entries();
+        }
+        catalog.custom_overrides = self
+            .get_setting_json::<Vec<ModelPriceEntry>>(PRICING_OVERRIDES_KEY)?
+            .unwrap_or_default();
+        Ok(catalog)
+    }
+
+    pub fn save_pricing_catalog(&self, catalog: &PricingCatalog) -> Result<()> {
+        let mut cache_only = catalog.clone();
+        cache_only.custom_overrides = Vec::new();
+        self.save_setting_json(PRICING_CATALOG_KEY, &cache_only)
+    }
+
+    pub fn get_pricing_overrides(&self) -> Result<Vec<ModelPriceEntry>> {
+        Ok(self
+            .get_setting_json::<Vec<ModelPriceEntry>>(PRICING_OVERRIDES_KEY)?
+            .unwrap_or_default())
+    }
+
+    pub fn save_pricing_overrides(&self, overrides: &[ModelPriceEntry]) -> Result<()> {
+        self.save_setting_json(PRICING_OVERRIDES_KEY, &overrides)
     }
 
     pub fn get_api_profiles(&self) -> Result<Vec<ApiProfile>> {

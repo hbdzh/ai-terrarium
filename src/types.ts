@@ -416,3 +416,30 @@ export interface UiPrefs {
   localApiToken?: string;
   auxModel?: AuxModelConfig | null;
 }
+
+export interface ModelPriceEntry {
+  modelId: string;
+  provider: string;
+  currency: "CNY" | "USD" | string;
+  inputPerMillion: number;
+  outputPerMillion: number;
+  sourceLabel: string;
+  sourceUrl?: string | null;
+}
+
+export interface PricingSourceStatus {
+  id: string;
+  name: string;
+  ok: boolean;
+  count: number;
+  url: string;
+  error?: string | null;
+}
+
+export interface PricingCatalog {
+  entries: ModelPriceEntry[];
+  customOverrides: ModelPriceEntry[];
+  usdToCny: number;
+  updatedAt?: string | null;
+  sources: PricingSourceStatus[];
+}

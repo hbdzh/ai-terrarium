@@ -21,7 +21,48 @@ use crate::sandbox_tools::{
     ApiToolCall, ApprovalDecision, GuardianVerdict, ParsedBoardTool, MAX_PRIVATE_NOTE_CHARS,
 };
 
+use super::scheduler::is_pass_reply;
 use super::TerrariumEngine;
+
+fn append_turn_content(total: &mut String, segment: &str) {
+    if segment.is_empty() {
+        return;
+    }
+    if !total.is_empty() && !total.ends_with('\n') && !segment.starts_with('\n') {
+        total.push_str("\n\n");
+    }
+    total.push_str(segment);
+}
+
+fn is_substantive_turn_content(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if is_pass_reply(trimmed) {
+        return true;
+    }
+    let char_count = trimmed.chars().count();
+    let lower = trimmed.to_ascii_lowercase();
+    let is_meta_preamble = char_count <= 40
+        && ["白板", "便签", "备忘", "工具", "记录一下", "更新一下", "记下来"]
+            .iter()
+            .any(|kw| trimmed.contains(kw))
+        || (char_count <= 40
+            && ["board", "note", "tool"]
+                .iter()
+                .any(|kw| lower.contains(kw)));
+    if is_meta_preamble {
+        return false;
+    }
+    if char_count >= 15 {
+        return true;
+    }
+    let ends_sentence = trimmed.ends_with([
+        '。', '！', '？', '.', '!', '?', '…', '"', '”', '」', ')', '）',
+    ]);
+    ends_sentence && char_count >= 6
+}
 
 impl TerrariumEngine {
     pub async fn resolve_board_approval(
@@ -277,6 +318,7 @@ impl TerrariumEngine {
         let all_tools_schema = sandbox_tools_schema(enable_board_tools, enable_private_notes);
 
         let mut total_reasoning = String::new();
+        let mut total_content = String::new();
         let mut total_usage = TokenUsage::default();
         let mut total_duration_ms = 0u64;
         let mut total_downgraded: Vec<String> = Vec::new();
@@ -316,11 +358,13 @@ impl TerrariumEngine {
             struct DeltaBatch {
                 reasoning: String,
                 content: String,
+                pending_para_sep: bool,
                 last_flush: std::time::Instant,
             }
             let delta_batch = Arc::new(std::sync::Mutex::new(DeltaBatch {
                 reasoning: String::new(),
                 content: String::new(),
+                pending_para_sep: !total_content.is_empty() && !total_content.ends_with('\n'),
                 last_flush: std::time::Instant::now(),
             }));
             let emit_event = |ch_arc: &Arc<RwLock<Option<Channel<StreamEvent>>>>,
@@ -406,11 +450,19 @@ impl TerrariumEngine {
                 cancel_rx,
                 move |chunk| match chunk {
                     StreamDeltaChunk::Content(delta) => {
-                        {
-                            let mut b = batch_for_cb.lock().unwrap();
-                            b.content.push_str(delta);
+                        if !delta.is_empty() {
+                            {
+                                let mut b = batch_for_cb.lock().unwrap();
+                                if b.pending_para_sep {
+                                    if !delta.starts_with('\n') {
+                                        b.content.push_str("\n\n");
+                                    }
+                                    b.pending_para_sep = false;
+                                }
+                                b.content.push_str(delta);
+                            }
+                            flush_batch(&batch_for_cb, &ch_for_cb, &ws_for_cb, &e_for_cb, &m_for_cb, false);
                         }
-                        flush_batch(&batch_for_cb, &ch_for_cb, &ws_for_cb, &e_for_cb, &m_for_cb, false);
                     }
                     StreamDeltaChunk::Reasoning(delta) => {
                         {
@@ -447,6 +499,7 @@ impl TerrariumEngine {
                 }
                 total_reasoning.push_str(&res.reasoning_content);
             }
+            append_turn_content(&mut total_content, &res.content);
             total_usage.prompt_tokens += res.usage.prompt_tokens;
             total_usage.completion_tokens += res.usage.completion_tokens;
             total_usage.total_tokens += res.usage.total_tokens;
@@ -466,8 +519,13 @@ impl TerrariumEngine {
                 });
 
                 let mut guardian_rejected = false;
+                let mut creator_rejected = false;
+                let mut called_read_board = false;
                 for tc in calls_to_run {
                     let tool_name = tc.function.name.trim().to_string();
+                    if tool_name == "read_board" {
+                        called_read_board = true;
+                    }
                     if total_calls_used >= 2 || used_tools.contains(&tool_name) {
                         let reject_msg = serde_json::json!({
                             "ok": false,
@@ -496,6 +554,9 @@ impl TerrariumEngine {
                             used_tools.insert(tool_name);
                         }
                     } else {
+                        if tool_result.contains("\"rejected_by_creator\"") {
+                            creator_rejected = true;
+                        }
                         total_calls_used += 1;
                         used_tools.insert(tool_name);
                     }
@@ -503,28 +564,57 @@ impl TerrariumEngine {
                 }
 
                 if guardian_rejected && guardian_retries_used <= 1 {
-                    let nudge = if enable_private_notes {
+                    let nudge = if !total_content.trim().is_empty() {
+                        if enable_private_notes {
+                            "守门员审核未通过（涉及主观推断或私密设定）。你本轮已输出对话内容，请仅改写入 update_private_note 或用客观第三人称重写一次 update_board（若放弃更新，请不要重复刚才的发言）。"
+                        } else {
+                            "守门员审核未通过（涉及主观推断或私密设定）。你本轮已输出对话内容，请仅用客观第三人称重写一次 update_board（若放弃更新，请不要重复刚才的发言）。"
+                        }
+                    } else if enable_private_notes {
                         "守门员审核未通过（涉及主观推断或私密设定）。请改写入 update_private_note，并用客观第三人称重写一次 update_board，或放弃更新直接发表正式对话内容。"
                     } else {
                         "守门员审核未通过，请立即用客观第三人称（不含私密身份或第一人称）重写一次 update_board，或放弃更新并直接发表你的正式对话内容。"
                     };
                     turn_messages.push(ApiChatMessage::text("user", nudge));
-                } else if total_calls_used >= 2 || used_tools.len() >= all_tools_schema.len() {
-                    turn_messages.push(ApiChatMessage::text(
-                        "user",
-                        "工具调用已达本回合上限，请立即结合当前状态发表你的正式对话内容。",
-                    ));
+                    continue;
+                }
+
+                // 若模型在调用工具前已经输出了完整的正式发言（常见于 Qwen 等先说台词再附带工具调用），
+                // 且本次工具已成功执行，则直接结束本回合，避免强迫模型再生成一段覆盖或重复前文。
+                if !creator_rejected
+                    && !called_read_board
+                    && is_substantive_turn_content(&total_content)
+                {
+                    return Ok(StreamCompletionResult {
+                        content: total_content,
+                        reasoning_content: total_reasoning,
+                        tool_calls: Vec::new(),
+                        usage: total_usage,
+                        duration_ms: total_duration_ms,
+                        downgraded_params: total_downgraded,
+                    });
+                }
+
+                if total_calls_used >= 2 || used_tools.len() >= all_tools_schema.len() {
+                    let nudge = if total_content.trim().is_empty() {
+                        "工具调用已达本回合上限，请立即结合当前状态发表你的正式对话内容。"
+                    } else {
+                        "工具调用已达本回合上限，请结合当前状态继续补充你的正式对话内容（无需重复已说过的内容）。"
+                    };
+                    turn_messages.push(ApiChatMessage::text("user", nudge));
                 } else {
-                    turn_messages.push(ApiChatMessage::text(
-                        "user",
-                        "工具已执行完毕，请继续调用另一可用工具或直接发表你的正式对话内容。",
-                    ));
+                    let nudge = if total_content.trim().is_empty() {
+                        "工具已执行完毕，请继续调用另一可用工具或直接发表你的正式对话内容。"
+                    } else {
+                        "工具已执行完毕，请继续调用另一可用工具或补充你的正式对话内容（无需重复已说过的内容）。"
+                    };
+                    turn_messages.push(ApiChatMessage::text("user", nudge));
                 }
                 continue;
             }
 
-            let final_content = res.content.trim().to_string();
-            if final_content.is_empty() && !nudged_for_nonempty {
+            let final_trimmed = total_content.trim();
+            if final_trimmed.is_empty() && !nudged_for_nonempty {
                 nudged_for_nonempty = true;
                 turn_messages.push(ApiChatMessage::text(
                     "user",
@@ -533,10 +623,10 @@ impl TerrariumEngine {
                 continue;
             }
 
-            let non_empty_content = if final_content.is_empty() {
+            let non_empty_content = if final_trimmed.is_empty() {
                 "（已完成状态同步，请各位继续推进讨论。）".to_string()
             } else {
-                res.content
+                total_content
             };
 
             return Ok(StreamCompletionResult {
@@ -750,5 +840,52 @@ impl TerrariumEngine {
             })
             .to_string()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_append_turn_content_joins_paragraphs_cleanly() {
+        let mut total = String::new();
+        append_turn_content(&mut total, "");
+        assert_eq!(total, "");
+
+        append_turn_content(&mut total, "第一段发言。");
+        assert_eq!(total, "第一段发言。");
+
+        append_turn_content(&mut total, "");
+        assert_eq!(total, "第一段发言。");
+
+        append_turn_content(&mut total, "第二段补充。");
+        assert_eq!(total, "第一段发言。\n\n第二段补充。");
+
+        let mut with_newline = "第一段\n".to_string();
+        append_turn_content(&mut with_newline, "第二段");
+        assert_eq!(with_newline, "第一段\n第二段");
+
+        let mut next_starts_nl = "第一段".to_string();
+        append_turn_content(&mut next_starts_nl, "\n第二段");
+        assert_eq!(next_starts_nl, "第一段\n第二段");
+    }
+
+    #[test]
+    fn test_is_substantive_turn_content_distinguishes_preamble_and_speech() {
+        assert!(!is_substantive_turn_content(""));
+        assert!(!is_substantive_turn_content("   \n\t "));
+        assert!(!is_substantive_turn_content("我先更新一下白板。"));
+        assert!(!is_substantive_turn_content("好的，让我先把线索记录到便签里。"));
+        assert!(!is_substantive_turn_content("Let me update the board first."));
+
+        assert!(is_substantive_turn_content("[PASS]"));
+        assert!(is_substantive_turn_content("（冷笑一声）你确定吗？"));
+        assert!(is_substantive_turn_content(
+            "林医生，你刚才提到的时间线有明显漏洞，九点半实验室根本没有供电。"
+        ));
+        assert!(is_substantive_turn_content(
+            "如果白板上的记录没错，那么九点半离开实验室的人绝对不是林教授，我们需要重新核对门禁日志。"
+        ));
     }
 }

@@ -52,6 +52,7 @@ const emit = defineEmits<{
   step: [targetAgentId?: string | null];
   openSettings: [];
   openScript: [];
+  openUsagePanel: [];
   renameExperiment: [title: string];
   toggleSidebar: [];
   toggleInspector: [];
@@ -223,26 +224,33 @@ const headerHorizontalPadding = computed(() => {
             class="col-start-1 row-start-1 w-full min-w-0 text-[15px] md:text-[13.5px] font-semibold leading-tight text-[#1D1D1F] bg-slate-100 px-2 py-1 md:py-0.5 rounded-lg outline-none ring-2 ring-[#007AFF]/30"
           />
         </div>
-        <button
-          v-else
-          type="button"
-          @click="startRename"
-          class="min-w-0 max-w-full text-left block group"
-          :title="experiment?.title ? `${experiment.title}（点击重命名）` : '点击重命名'"
-        >
-          <span class="flex items-center gap-2 min-w-0">
-            <span class="text-[15px] md:text-[13.5px] font-semibold text-[#1D1D1F] group-hover:text-[#007AFF] truncate leading-tight transition-colors">
-              {{ experiment?.title ?? "加载中..." }}
+        <div v-else class="min-w-0 max-w-full">
+          <button
+            type="button"
+            @click="startRename"
+            class="min-w-0 max-w-full text-left block group"
+            :title="experiment?.title ? `${experiment.title}（点击重命名）` : '点击重命名'"
+          >
+            <span class="flex items-center gap-2 min-w-0">
+              <span class="text-[15px] md:text-[13.5px] font-semibold text-[#1D1D1F] group-hover:text-[#007AFF] truncate leading-tight transition-colors">
+                {{ experiment?.title ?? "加载中..." }}
+              </span>
+              <span
+                v-if="isDesktopOrWideTablet"
+                class="inline-block w-1.5 h-1.5 rounded-full shrink-0"
+                :class="statusInfo.dotClass"
+                :title="statusReason ?? statusInfo.fullLabel"
+              ></span>
             </span>
-            <span
-              v-if="isDesktopOrWideTablet"
-              class="inline-block w-1.5 h-1.5 rounded-full shrink-0"
-              :class="statusInfo.dotClass"
-              :title="statusReason ?? statusInfo.fullLabel"
-            ></span>
-          </span>
-          <!-- Mobile/Compact Portrait single clean subtitle line -->
-          <span v-if="!isDesktopOrWideTablet" class="flex items-center gap-1.5 text-[11px] text-slate-500 leading-tight mt-0.5 tabular-nums truncate">
+          </button>
+          <!-- Mobile/Compact Portrait single clean subtitle line (tap to open Usage & Cost panel) -->
+          <button
+            v-if="!isDesktopOrWideTablet"
+            type="button"
+            @click="triggerHaptic('light'); emit('openUsagePanel')"
+            class="flex items-center gap-1.5 text-[11px] text-slate-500 hover:text-[#1D1D1F] active:opacity-70 leading-tight mt-0.5 tabular-nums truncate max-w-full text-left transition-colors"
+            title="点击查看详细 Token 消耗与费用统计"
+          >
             <span class="inline-flex items-center gap-1 shrink-0">
               <span class="w-1.5 h-1.5 rounded-full" :class="statusInfo.dotClass"></span>
               <span>{{ statusInfo.label }}</span>
@@ -257,8 +265,8 @@ const headerHorizontalPadding = computed(() => {
               <span class="text-slate-300">·</span>
               <span>记忆 {{ contextUsagePct }}%</span>
             </template>
-          </span>
-        </button>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -276,14 +284,16 @@ const headerHorizontalPadding = computed(() => {
         <span class="@[680px]:hidden">缺 Key</span>
       </button>
 
-      <!-- Desktop Subtle Inline Metrics (Display-only, zero click action) -->
-      <div
+      <!-- Desktop Subtle Inline Metrics (Click to open Token & Cost Statistics Panel) -->
+      <button
         v-if="isDesktopOrWideTablet"
-        class="hidden @[580px]:flex items-center gap-1.5 h-7 px-2 rounded-lg text-[12px] text-slate-400 cursor-default shrink-0 mr-1"
+        type="button"
+        @click="triggerHaptic('light'); emit('openUsagePanel')"
+        class="hidden @[580px]:flex items-center gap-1.5 h-7 px-2 rounded-lg text-[12px] text-slate-400 hover:text-slate-600 hover:bg-black/[0.05] active:bg-black/[0.08] transition-colors cursor-pointer shrink-0 mr-1 outline-none"
         :title="
           tokenBudget > 0
-            ? `总轮数 ${experiment?.totalTurns ?? 0} · Token ${(experiment?.totalTokens ?? 0).toLocaleString()} / ${tokenBudget.toLocaleString()} (${budgetPct}%) · 记忆 ${contextUsagePct ?? 0}%`
-            : `总轮数 ${experiment?.totalTurns ?? 0} · 累计 ${(experiment?.totalTokens ?? 0).toLocaleString()} Tokens`
+            ? `总轮数 ${experiment?.totalTurns ?? 0} · Token ${(experiment?.totalTokens ?? 0).toLocaleString()} / ${tokenBudget.toLocaleString()} (${budgetPct}%) · 记忆 ${contextUsagePct ?? 0}%（点击查看费用统计）`
+            : `总轮数 ${experiment?.totalTurns ?? 0} · 累计 ${(experiment?.totalTokens ?? 0).toLocaleString()} Tokens（点击查看费用统计）`
         "
       >
         <span class="tabular-nums font-medium text-slate-500">{{ experiment?.totalTurns ?? 0 }} 轮</span>
@@ -295,7 +305,7 @@ const headerHorizontalPadding = computed(() => {
             {{ contextUsagePct }}%
           </span>
         </template>
-      </div>
+      </button>
 
       <!-- Start / Pause -->
       <button

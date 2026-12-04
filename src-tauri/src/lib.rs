@@ -5,6 +5,7 @@ mod llm;
 mod local_api;
 mod models;
 mod observer;
+mod pricing;
 mod sandbox_tools;
 mod sanitizer;
 mod snapshot;
@@ -29,6 +30,7 @@ use crate::models::{
     StreamEvent, UiPrefs,
 };
 use crate::observer::GeneratedScenario;
+use crate::pricing::{ModelPriceEntry, PricingCatalog};
 use crate::sandbox_tools::ApprovalDecision;
 
 struct AppState {
@@ -937,6 +939,78 @@ async fn fetch_provider_models(
 }
 
 #[tauri::command]
+fn get_pricing_catalog(state: State<'_, AppState>) -> Result<PricingCatalog, String> {
+    state.db.get_pricing_catalog().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn refresh_official_pricing(state: State<'_, AppState>) -> Result<PricingCatalog, String> {
+    let overrides = state
+        .db
+        .get_pricing_overrides()
+        .map_err(|e| e.to_string())?;
+    let catalog = crate::pricing::fetch_live_pricing(&state.engine.client, overrides).await;
+    state
+        .db
+        .save_pricing_catalog(&catalog)
+        .map_err(|e| e.to_string())?;
+    Ok(catalog)
+}
+
+#[tauri::command]
+fn save_custom_model_price(
+    state: State<'_, AppState>,
+    entry: ModelPriceEntry,
+) -> Result<PricingCatalog, String> {
+    let normalized_id = entry.model_id.trim().to_ascii_lowercase();
+    if normalized_id.is_empty() {
+        return Err("模型名称不能为空".to_string());
+    }
+    let clean_entry = ModelPriceEntry {
+        model_id: normalized_id.clone(),
+        provider: "custom".to_string(),
+        currency: if entry.currency.eq_ignore_ascii_case("USD") {
+            "USD".to_string()
+        } else {
+            "CNY".to_string()
+        },
+        input_per_million: entry.input_per_million.max(0.0),
+        output_per_million: entry.output_per_million.max(0.0),
+        source_label: "自定义".to_string(),
+        source_url: None,
+    };
+    let mut overrides = state
+        .db
+        .get_pricing_overrides()
+        .map_err(|e| e.to_string())?;
+    overrides.retain(|item| !item.model_id.eq_ignore_ascii_case(&normalized_id));
+    overrides.push(clean_entry);
+    state
+        .db
+        .save_pricing_overrides(&overrides)
+        .map_err(|e| e.to_string())?;
+    state.db.get_pricing_catalog().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_custom_model_price(
+    state: State<'_, AppState>,
+    model_id: String,
+) -> Result<PricingCatalog, String> {
+    let normalized = model_id.trim().to_ascii_lowercase();
+    let mut overrides = state
+        .db
+        .get_pricing_overrides()
+        .map_err(|e| e.to_string())?;
+    overrides.retain(|item| !item.model_id.eq_ignore_ascii_case(&normalized));
+    state
+        .db
+        .save_pricing_overrides(&overrides)
+        .map_err(|e| e.to_string())?;
+    state.db.get_pricing_catalog().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn get_ohos_device_type() -> Option<String> {
     #[cfg(target_env = "ohos")]
     {
@@ -1342,6 +1416,10 @@ pub fn run() {
             update_character_card_imprints,
             delete_character_card,
             fetch_provider_models,
+            get_pricing_catalog,
+            refresh_official_pricing,
+            save_custom_model_price,
+            delete_custom_model_price,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -33,6 +33,7 @@ const SharedBoardDrawer = defineAsyncComponent(() => import("./components/Shared
 const ScenarioScriptModal = defineAsyncComponent(() => import("./components/ScenarioScriptModal.vue"));
 const NewExperimentModal = defineAsyncComponent(() => import("./components/NewExperimentModal.vue"));
 const ForkTweakModal = defineAsyncComponent(() => import("./components/ForkTweakModal.vue"));
+const UsageCostModal = defineAsyncComponent(() => import("./components/UsageCostModal.vue"));
 import type {
   ApiProfile,
   BoardApprovalMode,
@@ -43,7 +44,9 @@ import type {
   ExperimentConfig,
   ExperimentDetail,
   ExperimentSummary,
+  ModelPriceEntry,
   PresetTemplate,
+  PricingCatalog,
   ScenarioPackage,
   SpeakerRole,
   StreamEvent,
@@ -100,6 +103,61 @@ const settingsDrawerRef = ref<{ requestClose?: () => void } | null>(null);
 const scriptModalOpen = ref(false);
 const scriptModalRef = ref<{ requestClose?: () => void } | null>(null);
 const newExpOpen = ref(false);
+const usageCostOpen = ref(false);
+const pricingCatalog = ref<PricingCatalog | null>(null);
+const pricingLoading = ref(false);
+
+async function refreshOfficialPricing(silent = false) {
+  if (pricingLoading.value) return;
+  pricingLoading.value = true;
+  try {
+    pricingCatalog.value = await invoke<PricingCatalog>("refresh_official_pricing");
+    if (!silent) {
+      const okCount = pricingCatalog.value.sources.filter((s) => s.ok).length;
+      showToast(`已从 ${okCount} 个官网数据源同步最新模型价格`);
+    }
+  } catch (e) {
+    if (!silent) {
+      showToast(`同步官网价格失败: ${e}`);
+    }
+  } finally {
+    pricingLoading.value = false;
+  }
+}
+
+async function openUsageCostPanel() {
+  usageCostOpen.value = true;
+  if (!pricingCatalog.value) {
+    try {
+      pricingCatalog.value = await invoke<PricingCatalog>("get_pricing_catalog");
+    } catch {
+      // ignore
+    }
+  }
+  const updatedAt = pricingCatalog.value?.updatedAt;
+  const ageMs = updatedAt ? Date.now() - new Date(updatedAt).getTime() : Number.POSITIVE_INFINITY;
+  if (!updatedAt || Number.isNaN(ageMs) || ageMs > 6 * 60 * 60 * 1000) {
+    void refreshOfficialPricing(true);
+  }
+}
+
+async function handleSaveCustomPrice(entry: ModelPriceEntry) {
+  try {
+    pricingCatalog.value = await invoke<PricingCatalog>("save_custom_model_price", { entry });
+    showToast(`已保存 ${entry.modelId} 自定义单价`);
+  } catch (e) {
+    showToast(`保存自定义单价失败: ${e}`);
+  }
+}
+
+async function handleDeleteCustomPrice(modelId: string) {
+  try {
+    pricingCatalog.value = await invoke<PricingCatalog>("delete_custom_model_price", { modelId });
+    showToast(`已恢复 ${modelId} 官方参考单价`);
+  } catch (e) {
+    showToast(`恢复官方单价失败: ${e}`);
+  }
+}
 
 const { width: windowWidth, height: windowHeight } = useWindowSize();
 
@@ -787,8 +845,7 @@ function handleStreamEvent(ev: StreamEvent) {
 
     case "tool_call_started":
       if (streaming.value && streaming.value.messageId === ev.messageId) {
-        pendingContentDelta = "";
-        streaming.value.content = "";
+        flushStreamDeltas(true);
       }
       showToast(`${ev.agentLabel} 正在调用工具: ${ev.toolName}`);
       break;
@@ -901,6 +958,10 @@ onMounted(async () => {
       promptModalOpen.value = false;
       return true;
     }
+    if (usageCostOpen.value) {
+      usageCostOpen.value = false;
+      return true;
+    }
     if (settingsOpen.value) {
       if (settingsDrawerRef.value?.requestClose) {
         settingsDrawerRef.value.requestClose();
@@ -943,6 +1004,7 @@ onMounted(async () => {
     const hasBackTarget = computed(
       () =>
         promptModalOpen.value ||
+        usageCostOpen.value ||
         settingsOpen.value ||
         scriptModalOpen.value ||
         newExpOpen.value ||
@@ -1686,6 +1748,7 @@ async function copyRawPrompt() {
         @step="stepEngine"
         @open-settings="settingsOpen = true"
         @open-script="scriptModalOpen = true"
+        @open-usage-panel="openUsageCostPanel"
         @rename-experiment="renameExperiment"
         @toggle-blind-guess="blindGuessMode = !blindGuessMode"
         @toggle-sidebar="leftSidebarOpen = !leftSidebarOpen"
@@ -1853,6 +1916,7 @@ async function copyRawPrompt() {
           @step="stepEngine"
           @open-settings="settingsOpen = true"
           @open-script="scriptModalOpen = true"
+          @open-usage-panel="openUsageCostPanel"
           @rename-experiment="renameExperiment"
           @toggle-blind-guess="blindGuessMode = !blindGuessMode"
           @toggle-sidebar="leftSidebarOpen = !leftSidebarOpen"
@@ -1949,6 +2013,7 @@ async function copyRawPrompt() {
               @step="stepEngine"
               @open-settings="settingsOpen = true"
               @open-script="scriptModalOpen = true"
+              @open-usage-panel="openUsageCostPanel"
               @rename-experiment="renameExperiment"
               @toggle-blind-guess="blindGuessMode = !blindGuessMode"
               @toggle-sidebar="leftSidebarOpen = !leftSidebarOpen"
@@ -2474,6 +2539,17 @@ async function copyRawPrompt() {
       :blind-guess-mode="blindGuessMode"
       @close="forkTweakOpen = false"
       @save-and-continue="handleSaveForkTweak"
+    />
+
+    <UsageCostModal
+      :open="usageCostOpen"
+      :experiment="experiment"
+      :catalog="pricingCatalog"
+      :loading-pricing="pricingLoading"
+      @close="usageCostOpen = false"
+      @refresh-pricing="refreshOfficialPricing(false)"
+      @save-custom-price="handleSaveCustomPrice"
+      @delete-custom-price="handleDeleteCustomPrice"
     />
 
     <!-- Raw Prompt Inspector Adaptive Modal -->
