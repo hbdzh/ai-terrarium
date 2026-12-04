@@ -1870,30 +1870,6 @@ async function copyRawPrompt() {
             : '',
         ]"
       >
-        <!-- Persistent Single Right Inspector Toggle at Top-Right Corner on Wide Desktop (hidden when in compact TitleBar) -->
-        <div
-          v-if="isWideDesktop && !(isWindows && titlebarLayoutMode === 'compact')"
-          class="pointer-events-none absolute z-30 h-[46px] flex items-center"
-          :class="
-            isMobileOS
-              ? 'top-[var(--safe-top,env(safe-area-inset-top))] right-[calc(0.875rem+var(--safe-right,0px))]'
-              : 'top-0 right-3.5'
-          "
-        >
-          <button
-            type="button"
-            @click="triggerHaptic('light'); inspectorOpen = !inspectorOpen"
-            class="pointer-events-auto relative w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-[#1D1D1F] hover:bg-black/[0.05] active:bg-black/[0.08] hover:scale-[1.06] active:scale-[0.95] transition-all duration-150 outline-none"
-            title="展开/收起右侧边栏 (Ctrl+\)"
-          >
-            <PanelRight class="w-4 h-4 stroke-[1.75]" />
-            <span
-              v-if="pendingApproval"
-              class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-500 animate-ping"
-            ></span>
-          </button>
-        </div>
-
         <template v-if="!isWideDesktop">
         <TopControlBar
           v-if="!(isWindows && !isMobile && titlebarLayoutMode === 'compact')"
@@ -2002,7 +1978,7 @@ async function copyRawPrompt() {
               :traffic-light-clearance="isMacOS && !(isDesktopSidebar && desktopLeftSidebarOpen)"
               :hide-sidebar-toggle="isDesktopSidebar"
               :inspector-open="inspectorOpen"
-              :hide-inspector-toggle="true"
+              :hide-inspector-toggle="desktopInspectorOpen"
               :has-pending-approval="Boolean(pendingApproval)"
               :context-usage-pct="contextUsagePct"
               :context-active-tokens="contextActiveTokens"
@@ -2078,25 +2054,25 @@ async function copyRawPrompt() {
           >
               <div
                 :data-tauri-drag-region="isMacOS ? '' : undefined"
-                class="flex items-center justify-between gap-2 pl-3.5 pr-12 bg-white shrink-0 select-none"
+                class="@container flex items-center justify-between gap-1.5 bg-white shrink-0 select-none"
                 :class="
                   isMobileOS
-                    ? 'pt-[var(--safe-top,env(safe-area-inset-top))] min-h-[calc(46px+var(--safe-top,0px))]'
-                    : 'h-[46px]'
+                    ? 'pt-[var(--safe-top,env(safe-area-inset-top))] min-h-[calc(46px+var(--safe-top,0px))] pl-2.5 pr-[calc(0.75rem+var(--safe-right,0px))]'
+                    : 'h-[46px] pl-3 pr-3.5'
                 "
               >
-                <div class="flex items-center gap-1">
+                <div class="flex items-center gap-1 min-w-0 flex-1 overflow-x-auto no-scrollbar">
                   <button
                     type="button"
                     @click="inspectorTab = 'observer'"
-                    class="h-7 px-2.5 rounded-lg flex items-center gap-1.5 text-[12.5px] transition-colors"
+                    class="h-7 px-2 @[275px]:px-2.5 rounded-lg flex items-center gap-1 @[275px]:gap-1.5 text-[12px] @[275px]:text-[12.5px] whitespace-nowrap shrink-0 transition-colors"
                     :class="
                       inspectorTab === 'observer'
                         ? 'bg-black/[0.055] font-semibold text-[#1D1D1F]'
                         : 'font-medium text-slate-400 hover:text-slate-700 hover:bg-black/[0.035]'
                     "
                   >
-                    <Telescope class="w-3.5 h-3.5" />
+                    <Telescope class="w-3.5 h-3.5 shrink-0" />
                     <span>局势分析</span>
                     <span
                       v-if="displayObserverNotes.length > 0"
@@ -2108,21 +2084,21 @@ async function copyRawPrompt() {
                   <button
                     type="button"
                     @click="inspectorTab = 'board'"
-                    class="relative h-7 px-2.5 rounded-lg flex items-center gap-1.5 text-[12.5px] transition-colors"
+                    class="relative h-7 px-2 @[275px]:px-2.5 rounded-lg flex items-center gap-1 @[275px]:gap-1.5 text-[12px] @[275px]:text-[12.5px] whitespace-nowrap shrink-0 transition-colors"
                     :class="
                       inspectorTab === 'board'
                         ? 'bg-black/[0.055] font-semibold text-[#1D1D1F]'
                         : 'font-medium text-slate-400 hover:text-slate-700 hover:bg-black/[0.035]'
                     "
                   >
-                    <ClipboardList class="w-3.5 h-3.5" />
+                    <ClipboardList class="w-3.5 h-3.5 shrink-0" />
                     <span>共享白板</span>
                     <span
                       v-if="activePrivateNotesCount > 0"
                       class="px-1.5 py-0.5 rounded-full bg-violet-50 text-violet-700 text-[10.5px] font-semibold tabular-nums leading-none"
                       title="包含角色私密备忘"
                     >
-                      备忘 {{ activePrivateNotesCount }}
+                      <span class="hidden @[310px]:inline">备忘 </span>{{ activePrivateNotesCount }}
                     </span>
                     <span
                       v-if="pendingApproval"
@@ -2130,6 +2106,20 @@ async function copyRawPrompt() {
                     ></span>
                   </button>
                 </div>
+
+                <button
+                  v-if="!(isWindows && titlebarLayoutMode === 'compact')"
+                  type="button"
+                  @click="triggerHaptic('light'); inspectorOpen = !inspectorOpen"
+                  class="shrink-0 relative w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-[#1D1D1F] hover:bg-black/[0.05] active:bg-black/[0.08] hover:scale-[1.06] active:scale-[0.95] transition-all duration-150 outline-none"
+                  title="展开/收起右侧边栏 (Ctrl+\)"
+                >
+                  <PanelRight class="w-4 h-4 stroke-[1.75]" />
+                  <span
+                    v-if="pendingApproval"
+                    class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-500 animate-ping"
+                  ></span>
+                </button>
               </div>
 
               <div class="flex-1 min-h-0 overflow-hidden">
