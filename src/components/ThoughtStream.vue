@@ -1,10 +1,24 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
-import { Sparkles, EyeOff, MessageCircle, Globe2, Archive, ChevronDown, ChevronRight, Lock } from "lucide-vue-next";
+import {
+  Sparkles,
+  EyeOff,
+  MessageCircle,
+  Globe2,
+  Archive,
+  ChevronDown,
+  ChevronRight,
+  Lock,
+  Copy,
+  Code2,
+  GitBranch,
+  Pencil,
+} from "lucide-vue-next";
 import type { ActivePrivateRoom, ExperimentConfig, SpeakerRole, TimelineMessage } from "../types";
 import { markdownEnhancersVersion } from "../utils/markdown";
-import MessageBubble from "./MessageBubble.vue";
+import { writeClipboardText } from "../utils/clipboard";
+import MessageBubble, { type BubbleMenuRequest } from "./MessageBubble.vue";
 
 export interface StreamingDraft {
   messageId: string;
@@ -21,6 +35,8 @@ export interface StreamingDraft {
 const props = defineProps<{
   experimentId?: string | null;
   messages: TimelineMessage[];
+  totalMessageCount?: number;
+  onLoadOlder?: (minTurn?: number) => Promise<void>;
   streaming: StreamingDraft | null;
   config: ExperimentConfig | null;
   compactedSummary?: string;
@@ -47,18 +63,20 @@ const LOAD_MORE_STEP = 30;
 const visibleCount = ref(INITIAL_VISIBLE_COUNT);
 const expandingOlder = ref(false);
 
-const firstMsgId = computed(() => props.messages[0]?.id ?? null);
-watch([() => props.experimentId ?? null, firstMsgId], ([newExp, newFirst], [oldExp, oldFirst]) => {
-  if (newExp !== oldExp || newFirst !== oldFirst) {
-    visibleCount.value = INITIAL_VISIBLE_COUNT;
-    stickyBottom.value = true;
+watch(
+  () => props.experimentId ?? null,
+  (newExp, oldExp) => {
+    if (newExp !== oldExp) {
+      visibleCount.value = INITIAL_VISIBLE_COUNT;
+      stickyBottom.value = true;
+    }
   }
-});
+);
 
 watch(
   () => props.messages.length,
   (newLen, oldLen) => {
-    if (newLen === 0) {
+    if (newLen === 0 || newLen < oldLen) {
       visibleCount.value = INITIAL_VISIBLE_COUNT;
       stickyBottom.value = true;
       return;
@@ -69,8 +87,12 @@ watch(
   }
 );
 
-const hiddenMessageCount = computed(() =>
-  Math.max(0, props.messages.length - visibleCount.value)
+const remoteOlderCount = computed(() =>
+  Math.max(0, (props.totalMessageCount ?? props.messages.length) - props.messages.length)
+);
+
+const hiddenMessageCount = computed(
+  () => remoteOlderCount.value + Math.max(0, props.messages.length - visibleCount.value)
 );
 
 const visibleMessages = computed(() => {
@@ -157,15 +179,22 @@ async function loadOlderMessages(count = LOAD_MORE_STEP) {
   expandingOlder.value = true;
   const prevScrollHeight = el?.scrollHeight ?? 0;
   const prevScrollTop = el?.scrollTop ?? 0;
-  visibleCount.value += count;
-  await nextTick();
-  if (el) {
-    const addedHeight = el.scrollHeight - prevScrollHeight;
-    if (addedHeight > 0) {
-      el.scrollTop = prevScrollTop + addedHeight;
+  try {
+    const localHidden = Math.max(0, props.messages.length - visibleCount.value);
+    if (localHidden < count && remoteOlderCount.value > 0 && props.onLoadOlder) {
+      await props.onLoadOlder();
     }
+    visibleCount.value = Math.min(props.messages.length, visibleCount.value + count);
+    await nextTick();
+    if (el) {
+      const addedHeight = el.scrollHeight - prevScrollHeight;
+      if (addedHeight > 0) {
+        el.scrollTop = prevScrollTop + addedHeight;
+      }
+    }
+  } finally {
+    expandingOlder.value = false;
   }
-  expandingOlder.value = false;
 }
 
 const agentPalettes = [
@@ -235,6 +264,9 @@ function agentStyle(agentId: string | null) {
 }
 
 function handleScroll() {
+  if (activeActionMenu.value) {
+    activeActionMenu.value = null;
+  }
   const el = containerRef.value;
   if (!el) return;
   const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -245,6 +277,45 @@ function handleScroll() {
 }
 
 const isTouchOrNarrow = useMediaQuery("(hover: none), (max-width: 767px)");
+
+interface SharedActionMenuState extends BubbleMenuRequest {
+  top: number;
+  right: number;
+}
+
+const activeActionMenu = ref<SharedActionMenuState | null>(null);
+
+function handleOpenBubbleMenu(req: BubbleMenuRequest) {
+  const estHeight = req.canBranch ? 196 : 108;
+  const preferTop = req.anchorRect.bottom + 4;
+  const top =
+    preferTop + estHeight > window.innerHeight - 12
+      ? Math.max(12, req.anchorRect.top - estHeight - 4)
+      : preferTop;
+  const right = Math.max(8, window.innerWidth - req.anchorRect.right);
+  activeActionMenu.value = { ...req, top, right };
+}
+
+function closeActionMenu() {
+  activeActionMenu.value = null;
+}
+
+function onWindowPointerDown(ev: PointerEvent) {
+  const target = ev.target as HTMLElement | null;
+  if (target?.closest("[data-bubble-action-menu]")) return;
+  activeActionMenu.value = null;
+}
+
+function onWindowKeydown(ev: KeyboardEvent) {
+  if (ev.key === "Escape" && activeActionMenu.value) {
+    activeActionMenu.value = null;
+  }
+}
+
+onMounted(() => {
+  window.addEventListener("pointerdown", onWindowPointerDown, true);
+  window.addEventListener("keydown", onWindowKeydown);
+});
 
 function scrollToBottom(smooth = true) {
   const el = containerRef.value;
@@ -267,6 +338,8 @@ function scheduleScrollToBottom() {
 }
 
 onUnmounted(() => {
+  window.removeEventListener("pointerdown", onWindowPointerDown, true);
+  window.removeEventListener("keydown", onWindowKeydown);
   if (scrollRafId !== null) {
     window.cancelAnimationFrame(scrollRafId);
     scrollRafId = null;
@@ -289,7 +362,13 @@ watch(
 async function scrollToTurn(turnNumber: number) {
   const el = containerRef.value;
   if (!el) return;
-  const idx = props.messages.findIndex((m) => m.turnNumber === turnNumber);
+  let idx = props.messages.findIndex((m) => m.turnNumber === turnNumber);
+  if (idx < 0 && remoteOlderCount.value > 0 && props.onLoadOlder) {
+    stickyBottom.value = false;
+    await props.onLoadOlder(turnNumber);
+    await nextTick();
+    idx = props.messages.findIndex((m) => m.turnNumber === turnNumber);
+  }
   if (idx >= 0) {
     const neededFromEnd = props.messages.length - idx;
     if (neededFromEnd > visibleCount.value) {
@@ -457,6 +536,7 @@ function godMeta(role: SpeakerRole, agentId: string | null) {
         @fork="emit('fork', $event)"
         @edit-and-replay="emit('editAndReplay', $event)"
         @inspect-prompt="emit('inspectPrompt', $event)"
+        @open-menu="handleOpenBubbleMenu"
       />
 
       <!-- Lightweight [PASS] Silence Notice -->
@@ -527,5 +607,53 @@ function godMeta(role: SpeakerRole, agentId: string | null) {
     />
       </div>
     </div>
+
+    <!-- Single Shared Action Menu for Touch / Narrow Bubbles -->
+    <Teleport to="body">
+      <div
+        v-if="activeActionMenu"
+        data-bubble-action-menu
+        class="animate-popover fixed z-50 min-w-[180px] rounded-2xl bg-white/95 backdrop-blur-2xl border border-black/[0.08] shadow-[0_12px_36px_rgba(0,0,0,0.16)] p-1.5 text-[13px] text-slate-700 outline-none"
+        :style="{ top: `${activeActionMenu.top}px`, right: `${activeActionMenu.right}px` }"
+      >
+        <button
+          v-if="activeActionMenu.content"
+          type="button"
+          @click="writeClipboardText(activeActionMenu.content).catch(() => {}); closeActionMenu();"
+          class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left hover:bg-black/[0.05]"
+        >
+          <Copy class="w-4 h-4" />
+          <span>复制内容</span>
+        </button>
+        <button
+          v-if="activeActionMenu.messageId"
+          type="button"
+          @click="emit('inspectPrompt', activeActionMenu.messageId!); closeActionMenu();"
+          class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left hover:bg-indigo-50 hover:text-indigo-700"
+        >
+          <Code2 class="w-4 h-4" />
+          <span>查看完整提示词</span>
+        </button>
+        <template v-if="activeActionMenu.canBranch">
+          <div v-if="activeActionMenu.messageId" class="my-1 h-px bg-black/[0.06]"></div>
+          <button
+            type="button"
+            @click="emit('fork', { turnNumber: activeActionMenu.turnNumber, messageId: activeActionMenu.messageId ?? null }); closeActionMenu();"
+            class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left hover:bg-blue-50 hover:text-[#007AFF]"
+          >
+            <GitBranch class="w-4 h-4" />
+            <span>从此处分叉世界线</span>
+          </button>
+          <button
+            type="button"
+            @click="activeActionMenu.onStartEdit(); closeActionMenu();"
+            class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left hover:bg-amber-50 hover:text-amber-700"
+          >
+            <Pencil class="w-4 h-4" />
+            <span>改写重演</span>
+          </button>
+        </template>
+      </div>
+    </Teleport>
   </div>
 </template>

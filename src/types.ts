@@ -58,10 +58,6 @@ export interface PresetTemplate {
   agentPrompts: PresetAgentPrompt[];
   isBuiltin?: boolean;
   recommendedConfig?: PresetConfigOverrides | null;
-  nodeALabel: string;
-  nodeAPrompt: string;
-  nodeBLabel: string;
-  nodeBPrompt: string;
 }
 
 export type BoardApprovalMode = "auto" | "guardian" | "approval";
@@ -136,6 +132,10 @@ export interface GeneratedScenario {
   initialTopic: string;
   initialBoard: string;
   timedClues?: TimedClue[];
+  tags?: string[];
+  recommendedConfig?: PresetConfigOverrides | null;
+  enableNarrativeArc?: boolean;
+  targetTotalTurns?: number;
   agents: GeneratedAgentDraft[];
 }
 
@@ -218,12 +218,22 @@ export interface ExperimentSummary {
   updatedAt: string;
 }
 
+export interface ExperimentUsageBucket {
+  modelName: string;
+  agentId: string | null;
+  calls: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
 export interface ExperimentDetail {
   id: string;
   title: string;
   config: ExperimentConfig;
   totalTurns: number;
   totalTokens: number;
+  totalMessageCount?: number;
   nextSpeaker: string;
   parentExperimentId?: string | null;
   forkTurn?: number | null;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { invoke } from "@tauri-apps/api/core";
 import {
   X,
   RefreshCw,
@@ -15,11 +16,13 @@ import {
 import AdaptiveModal from "./ui/AdaptiveModal.vue";
 import type {
   ExperimentDetail,
+  ExperimentUsageBucket,
   ModelPriceEntry,
   PricingCatalog,
 } from "../types";
 import {
   aggregateExperimentUsage,
+  aggregateUsageFromBuckets,
   findModelPrice,
   formatMoney,
   formatUnitPrice,
@@ -47,23 +50,57 @@ const editCurrency = ref<DisplayCurrency>("CNY");
 const editInputPrice = ref("0");
 const editOutputPrice = ref("0");
 const showSourcesDetail = ref(false);
+const remoteBuckets = ref<ExperimentUsageBucket[] | null>(null);
+
+async function syncUsageBuckets() {
+  const exp = props.experiment;
+  if (!props.open || !exp) {
+    remoteBuckets.value = null;
+    return;
+  }
+  const totalCount = exp.totalMessageCount ?? exp.messages.length;
+  if (totalCount <= exp.messages.length) {
+    remoteBuckets.value = null;
+    return;
+  }
+  try {
+    const buckets = await invoke<ExperimentUsageBucket[]>("get_experiment_usage_buckets", {
+      experimentId: exp.id,
+    });
+    if (props.open && props.experiment?.id === exp.id) {
+      remoteBuckets.value = buckets;
+    }
+  } catch {
+    // Fallback to loaded messages if query fails
+  }
+}
 
 watch(
-  () => props.open,
-  (isOpen) => {
+  () => [props.open, props.experiment?.id, props.experiment?.messages.length] as const,
+  ([isOpen]) => {
     if (!isOpen) {
       editingModel.value = null;
+      remoteBuckets.value = null;
+      return;
     }
+    void syncUsageBuckets();
   }
 );
 
 const usage = computed(() =>
-  aggregateExperimentUsage(
-    props.experiment?.messages ?? [],
-    props.experiment?.config ?? null,
-    props.catalog,
-    displayCurrency.value
-  )
+  remoteBuckets.value !== null
+    ? aggregateUsageFromBuckets(
+        remoteBuckets.value,
+        props.experiment?.config ?? null,
+        props.catalog,
+        displayCurrency.value
+      )
+    : aggregateExperimentUsage(
+        props.experiment?.messages ?? [],
+        props.experiment?.config ?? null,
+        props.catalog,
+        displayCurrency.value
+      )
 );
 
 const configuredPreviewModels = computed(() => {
@@ -516,7 +553,7 @@ function sourceBadgeClass(price: ModelPriceEntry | null): string {
             </div>
             <div class="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
               <div
-                class="h-full rounded-full bg-[#007AFF]/75 transition-all duration-300"
+                class="h-full rounded-full bg-[#007AFF]/75 transition-[width] duration-300"
                 :style="{
                   width: `${
                     usage.totalTokens > 0

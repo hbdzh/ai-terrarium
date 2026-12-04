@@ -10,8 +10,8 @@ use uuid::Uuid;
 use crate::models::{
     builtin_character_cards, builtin_presets, is_pass_notice, ActivePrivateRoom, ApiProfile,
     BoardApprovalMode, CharacterCard, CrisisCard, ExperimentConfig, ExperimentDetail,
-    ExperimentSummary, ObserverNote, PresetTemplate, RelationshipEdge, SpeakerRole,
-    TimelineMessage, TurnSnapshot, UiPrefs, DEFAULT_CORE_ENGINE_PROMPT,
+    ExperimentSummary, ExperimentUsageBucket, ObserverNote, PresetTemplate, RelationshipEdge,
+    SpeakerRole, TimelineMessage, TurnSnapshot, UiPrefs, DEFAULT_CORE_ENGINE_PROMPT,
 };
 use crate::pricing::{ModelPriceEntry, PricingCatalog};
 use crate::sanitizer::strip_think_tags;
@@ -693,7 +693,54 @@ impl Database {
         Ok(items)
     }
 
+    fn map_timeline_message_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TimelineMessage> {
+        let role_str: String = r.get(4)?;
+        let agent_id_col: String = r.get(5)?;
+        let (role, agent_id) = SpeakerRole::from_db(&role_str, &agent_id_col);
+        let room_col: String = r.get(15)?;
+        let room_id = if room_col.trim().is_empty() {
+            "main".to_string()
+        } else {
+            room_col
+        };
+        Ok(TimelineMessage {
+            id: r.get(0)?,
+            experiment_id: r.get(1)?,
+            seq: r.get(2)?,
+            turn_number: r.get(3)?,
+            role,
+            agent_id,
+            room_id,
+            reasoning_content: r.get(6)?,
+            content: r.get(7)?,
+            micro_cue: r.get(16)?,
+            model_name: r.get(8)?,
+            duration_ms: r.get(9)?,
+            prompt_tokens: r.get(10)?,
+            completion_tokens: r.get(11)?,
+            total_tokens: r.get(12)?,
+            whisper_consumed: r.get::<_, i64>(13)? != 0,
+            created_at: r.get(14)?,
+        })
+    }
+
     pub fn get_experiment_detail(&self, id: &str) -> Result<ExperimentDetail> {
+        self.get_experiment_detail_internal(id, None)
+    }
+
+    pub fn get_experiment_detail_paged(
+        &self,
+        id: &str,
+        message_limit: usize,
+    ) -> Result<ExperimentDetail> {
+        self.get_experiment_detail_internal(id, Some(message_limit.max(1)))
+    }
+
+    fn get_experiment_detail_internal(
+        &self,
+        id: &str,
+        message_limit: Option<usize>,
+    ) -> Result<ExperimentDetail> {
         let conn = self.read_conn_guard();
         let row = conn
             .query_row(
@@ -742,47 +789,47 @@ impl Database {
         let mut config: ExperimentConfig = serde_json::from_str(&row.2).unwrap_or_default();
         config.normalize();
 
-        let mut msg_stmt = conn.prepare(
-            "SELECT id, experiment_id, seq, turn_number, role, agent_id, reasoning_content, content, model_name, duration_ms,
-                    prompt_tokens, completion_tokens, total_tokens, whisper_consumed, created_at, room_id, micro_cue
-             FROM messages
-             WHERE experiment_id = ?1
-             ORDER BY seq ASC",
-        )?;
-        let msg_rows = msg_stmt.query_map(params![id], |r| {
-            let role_str: String = r.get(4)?;
-            let agent_id_col: String = r.get(5)?;
-            let (role, agent_id) = SpeakerRole::from_db(&role_str, &agent_id_col);
-            let room_col: String = r.get(15)?;
-            let room_id = if room_col.trim().is_empty() {
-                "main".to_string()
-            } else {
-                room_col
-            };
-            Ok(TimelineMessage {
-                id: r.get(0)?,
-                experiment_id: r.get(1)?,
-                seq: r.get(2)?,
-                turn_number: r.get(3)?,
-                role,
-                agent_id,
-                room_id,
-                reasoning_content: r.get(6)?,
-                content: r.get(7)?,
-                micro_cue: r.get(16)?,
-                model_name: r.get(8)?,
-                duration_ms: r.get(9)?,
-                prompt_tokens: r.get(10)?,
-                completion_tokens: r.get(11)?,
-                total_tokens: r.get(12)?,
-                whisper_consumed: r.get::<_, i64>(13)? != 0,
-                created_at: r.get(14)?,
-            })
-        })?;
-        let mut messages = Vec::new();
-        for m in msg_rows {
-            messages.push(m?);
-        }
+        let (messages, total_message_count) = if let Some(limit) = message_limit {
+            let total_count: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM messages WHERE experiment_id = ?1",
+                params![id],
+                |r| r.get(0),
+            )?;
+            let mut msg_stmt = conn.prepare(
+                "SELECT id, experiment_id, seq, turn_number, role, agent_id, reasoning_content, content, model_name, duration_ms,
+                        prompt_tokens, completion_tokens, total_tokens, whisper_consumed, created_at, room_id, micro_cue
+                 FROM messages
+                 WHERE experiment_id = ?1
+                 ORDER BY seq DESC
+                 LIMIT ?2",
+            )?;
+            let msg_rows = msg_stmt.query_map(
+                params![id, limit as i64],
+                Self::map_timeline_message_row,
+            )?;
+            let mut list = Vec::new();
+            for m in msg_rows {
+                list.push(m?);
+            }
+            list.reverse();
+            let count = total_count.max(list.len() as i64) as usize;
+            (list, count)
+        } else {
+            let mut msg_stmt = conn.prepare(
+                "SELECT id, experiment_id, seq, turn_number, role, agent_id, reasoning_content, content, model_name, duration_ms,
+                        prompt_tokens, completion_tokens, total_tokens, whisper_consumed, created_at, room_id, micro_cue
+                 FROM messages
+                 WHERE experiment_id = ?1
+                 ORDER BY seq ASC",
+            )?;
+            let msg_rows = msg_stmt.query_map(params![id], Self::map_timeline_message_row)?;
+            let mut list = Vec::new();
+            for m in msg_rows {
+                list.push(m?);
+            }
+            let count = list.len();
+            (list, count)
+        };
 
         let mut obs_stmt = conn.prepare(
             "SELECT id, experiment_id, trigger_turn, tags_json, depth_stage, note,
@@ -829,6 +876,7 @@ impl Database {
             config,
             total_turns: row.3,
             total_tokens: row.4,
+            total_message_count,
             next_speaker: row.5,
             parent_experiment_id: row.16,
             fork_turn: row.17.map(|v| v.max(0) as u32),
@@ -845,6 +893,100 @@ impl Database {
             created_at: row.11,
             updated_at: row.12,
         })
+    }
+
+    pub fn load_older_messages(
+        &self,
+        experiment_id: &str,
+        before_seq: Option<i64>,
+        limit: usize,
+        min_turn: Option<u32>,
+    ) -> Result<Vec<TimelineMessage>> {
+        let conn = self.read_conn_guard();
+        if let Some(turn) = min_turn {
+            let start_seq: Option<i64> = conn
+                .query_row(
+                    "SELECT MIN(seq) FROM messages WHERE experiment_id = ?1 AND turn_number >= ?2",
+                    params![experiment_id, turn],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten();
+            let Some(min_seq) = start_seq else {
+                return Ok(Vec::new());
+            };
+            let mut stmt = conn.prepare(
+                "SELECT id, experiment_id, seq, turn_number, role, agent_id, reasoning_content, content, model_name, duration_ms,
+                        prompt_tokens, completion_tokens, total_tokens, whisper_consumed, created_at, room_id, micro_cue
+                 FROM messages
+                 WHERE experiment_id = ?1 AND seq >= ?2 AND (?3 IS NULL OR seq < ?3)
+                 ORDER BY seq ASC",
+            )?;
+            let rows = stmt.query_map(
+                params![experiment_id, min_seq, before_seq],
+                Self::map_timeline_message_row,
+            )?;
+            let mut out = Vec::new();
+            for m in rows {
+                out.push(m?);
+            }
+            return Ok(out);
+        }
+
+        let mut stmt = conn.prepare(
+            "SELECT id, experiment_id, seq, turn_number, role, agent_id, reasoning_content, content, model_name, duration_ms,
+                    prompt_tokens, completion_tokens, total_tokens, whisper_consumed, created_at, room_id, micro_cue
+             FROM messages
+             WHERE experiment_id = ?1 AND (?2 IS NULL OR seq < ?2)
+             ORDER BY seq DESC
+             LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(
+            params![experiment_id, before_seq, limit.max(1) as i64],
+            Self::map_timeline_message_row,
+        )?;
+        let mut out = Vec::new();
+        for m in rows {
+            out.push(m?);
+        }
+        out.reverse();
+        Ok(out)
+    }
+
+    pub fn get_experiment_usage_buckets(
+        &self,
+        experiment_id: &str,
+    ) -> Result<Vec<ExperimentUsageBucket>> {
+        let conn = self.read_conn_guard();
+        let mut stmt = conn.prepare(
+            "SELECT role, agent_id, model_name,
+                    COUNT(*) AS calls,
+                    COALESCE(SUM(prompt_tokens), 0) AS p_tok,
+                    COALESCE(SUM(completion_tokens), 0) AS c_tok,
+                    COALESCE(SUM(total_tokens), 0) AS t_tok
+             FROM messages
+             WHERE experiment_id = ?1
+               AND (total_tokens > 0 OR prompt_tokens > 0 OR completion_tokens > 0 OR TRIM(model_name) != '')
+             GROUP BY role, agent_id, model_name",
+        )?;
+        let rows = stmt.query_map(params![experiment_id], |r| {
+            let role_str: String = r.get(0)?;
+            let agent_id_col: String = r.get(1)?;
+            let (_role, agent_id) = SpeakerRole::from_db(&role_str, &agent_id_col);
+            Ok(ExperimentUsageBucket {
+                model_name: r.get(2)?,
+                agent_id,
+                calls: r.get::<_, i64>(3)?.max(0) as u64,
+                prompt_tokens: r.get::<_, i64>(4)?.max(0) as u64,
+                completion_tokens: r.get::<_, i64>(5)?.max(0) as u64,
+                total_tokens: r.get::<_, i64>(6)?.max(0) as u64,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
     }
 
     /// 轻量查询实验元信息与配置（不加载历史消息和观察手记），供本地 API 高频状态轮询使用。
@@ -1089,12 +1231,14 @@ impl Database {
             observer_notes.push(n?);
         }
 
+        let total_message_count = messages.len();
         Ok(ExperimentDetail {
             id: row.0,
             title: row.1,
             config,
             total_turns: row.3,
             total_tokens: row.4,
+            total_message_count,
             next_speaker: row.5,
             parent_experiment_id: row.16,
             fork_turn: row.17.map(|v| v.max(0) as u32),
@@ -2194,5 +2338,61 @@ mod tests {
 
         db.delete_experiment(&exp2.id).unwrap();
         assert_eq!(db.list_experiments().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_paged_messages_and_usage_buckets() {
+        let db = Database::open_in_memory().unwrap();
+        let exp = db.ensure_default_experiment().unwrap();
+        for i in 1..=10u32 {
+            let aid = if i % 2 == 1 { "AiA" } else { "AiB" };
+            let msg = TimelineMessage {
+                id: format!("m-{i}"),
+                experiment_id: exp.id.clone(),
+                seq: i as i64,
+                turn_number: i,
+                role: SpeakerRole::Ai,
+                agent_id: Some(aid.to_string()),
+                room_id: "main".to_string(),
+                reasoning_content: String::new(),
+                content: format!("content-{i}"),
+                micro_cue: None,
+                model_name: if i % 2 == 1 {
+                    "deepseek-flash".to_string()
+                } else {
+                    "qwen-plus".to_string()
+                },
+                duration_ms: 500,
+                prompt_tokens: 100,
+                completion_tokens: 50,
+                total_tokens: 150,
+                whisper_consumed: false,
+                created_at: Utc::now().to_rfc3339(),
+            };
+            db.append_message(&msg).unwrap();
+        }
+
+        let paged = db.get_experiment_detail_paged(&exp.id, 4).unwrap();
+        assert_eq!(paged.total_message_count, 10);
+        assert_eq!(paged.messages.len(), 4);
+        assert_eq!(paged.messages[0].seq, 7);
+        assert_eq!(paged.messages[3].seq, 10);
+
+        let older = db.load_older_messages(&exp.id, Some(7), 3, None).unwrap();
+        assert_eq!(older.len(), 3);
+        assert_eq!(older[0].seq, 4);
+        assert_eq!(older[2].seq, 6);
+
+        let jump_slice = db
+            .load_older_messages(&exp.id, Some(7), 3, Some(2))
+            .unwrap();
+        assert_eq!(jump_slice.len(), 5);
+        assert_eq!(jump_slice[0].turn_number, 2);
+        assert_eq!(jump_slice[4].turn_number, 6);
+
+        let buckets = db.get_experiment_usage_buckets(&exp.id).unwrap();
+        assert_eq!(buckets.len(), 2);
+        let total_tok: u64 = buckets.iter().map(|b| b.total_tokens).sum();
+        assert_eq!(total_tok, 1500);
     }
 }

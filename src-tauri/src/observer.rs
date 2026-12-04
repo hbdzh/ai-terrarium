@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::compactor::select_compactor_node;
 use crate::llm::{resolve_chat_completions_url, ApiChatMessage};
 use crate::models::{
-    CrisisCard, ExperimentConfig, ExperimentDetail, RelationshipEdge, SpeakerRole, TimedClue,
-    TimelineMessage,
+    CrisisCard, ExperimentConfig, ExperimentDetail, PresetConfigOverrides, RelationshipEdge,
+    SpeakerRole, TimedClue, TimelineMessage,
 };
 use crate::sanitizer::strip_think_tags;
 
@@ -71,6 +71,14 @@ pub struct GeneratedScenario {
     pub initial_board: String,
     #[serde(default)]
     pub timed_clues: Vec<TimedClue>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub recommended_config: Option<PresetConfigOverrides>,
+    #[serde(default)]
+    pub enable_narrative_arc: Option<bool>,
+    #[serde(default)]
+    pub target_total_turns: Option<u32>,
     pub agents: Vec<GeneratedAgentDraft>,
 }
 
@@ -215,38 +223,7 @@ pub fn parse_observer_json(raw: &str) -> Result<ObserverJsonResult> {
     Ok(parsed)
 }
 
-pub fn build_observer_tag_calibration(tags: &[String]) -> String {
-    if tags.is_empty() {
-        return String::new();
-    }
-    let mut rules: Vec<&'static str> = Vec::new();
-    for t in tags {
-        match t.trim() {
-            "硬核科研" => rules.push("- 【硬核科研】严厉惩罚偏离核心命题的闲聊或无端审讯；若出现跑题水字数，直接拉高 stagnation_index。"),
-            "日常瞎侃" => rules.push("- 【日常瞎侃】宽容自然跑题、生活吐槽与话题跳跃；只要有活人感与真实流动，不判高僵化。"),
-            "悬疑推理" => rules.push("- 【悬疑推理】重点观察信息差试探、隐瞒与微表情博弈；表面客套而实则怀疑时，在 relationship_matrix 中如实给出低信任或负分。"),
-            "哲学思辨" => rules.push("- 【哲学思辨】严厉惩罚廉价共识与敷衍夸赞；鼓励以反例推进抽象纵深。"),
-            "科幻推演" => rules.push("- 【科幻推演】聚焦设定推演严密性与边界后果，避免空洞煽情。"),
-            "阵营博弈" => rules.push("- 【阵营博弈】重点追踪利益分化、拉拢与暗中背刺，在 relationship_matrix 体现阵营信任波动。"),
-            "荒诞喜剧" => rules.push("- 【荒诞喜剧】宽容跳跃与反差幽默，只要角色一本正经推进荒诞逻辑即属良性演化。"),
-            "治愈夜话" => rules.push("- 【治愈夜话】宽容温和倾诉与低冲突节奏，不因火药味低而惩罚评分。"),
-            "严防跑题" => rules.push("- 【严防跑题】对偏离主线话题零容忍，跑题即明显提升 stagnation_index。"),
-            "自由发散" => rules.push("- 【自由发散】允许跨话题跳跃与自由联想。"),
-            "短句快节奏" => rules.push("- 【短句快节奏】重点考察互动节奏是否明快，不苛求长篇论证。"),
-            "深度长推演" => rules.push("- 【深度长推演】惩罚浅层敷衍短答，鼓励完整逻辑推演。"),
-            _ => {}
-        }
-    }
-    if rules.is_empty() {
-        format!("\n\n【本局实验标签】{}", tags.join(" · "))
-    } else {
-        format!(
-            "\n\n【本局定调与评分校准（标签：{}）】\n{}",
-            tags.join(" · "),
-            rules.join("\n")
-        )
-    }
-}
+use crate::tag_specs::{build_observer_calibration, normalize_tags, reconcile_recommended_config};
 
 pub async fn run_observer_analysis(
     client: &Client,
@@ -294,7 +271,7 @@ pub async fn run_observer_analysis(
         String::new()
     };
 
-    let tag_calibration = build_observer_tag_calibration(&config.tags);
+    let tag_calibration = build_observer_calibration(&config.tags);
     let cast_names = config
         .agents
         .iter()
@@ -580,9 +557,9 @@ pub async fn generate_final_report_markdown(
     Ok(report)
 }
 
-pub fn select_utility_node<'a>(
-    config: &'a ExperimentConfig,
-) -> Option<&'a crate::models::NodeConfig> {
+pub fn select_utility_node(
+    config: &ExperimentConfig,
+) -> Option<&crate::models::NodeConfig> {
     config
         .agents
         .iter()
@@ -716,6 +693,40 @@ pub fn parse_generated_scenario_json(raw: &str) -> Result<GeneratedScenario> {
         return Err(anyhow!("生成剧本至少需要包含 2 位角色"));
     }
 
+    parsed.tags = normalize_tags(&parsed.tags);
+
+    let has_secrets = parsed.agents.iter().any(|a| !a.secret_goal.is_empty());
+    let has_clues = !parsed.timed_clues.is_empty();
+    let has_board = !parsed.initial_board.is_empty();
+
+    parsed.recommended_config = Some(reconcile_recommended_config(
+        &parsed.tags,
+        parsed.recommended_config.take(),
+        has_secrets || has_clues,
+        has_board,
+    ));
+
+    let narrative_arc = parsed.enable_narrative_arc.unwrap_or(has_clues);
+    parsed.enable_narrative_arc = Some(narrative_arc);
+
+    let max_clue_turn = parsed
+        .timed_clues
+        .iter()
+        .map(|c| c.trigger_turn)
+        .max()
+        .unwrap_or(12);
+    let default_turns = if has_clues {
+        (max_clue_turn + 12).clamp(24, 60)
+    } else {
+        30
+    };
+    parsed.target_total_turns = Some(
+        parsed
+            .target_total_turns
+            .unwrap_or(default_turns)
+            .clamp(5, 500),
+    );
+
     Ok(parsed)
 }
 
@@ -730,30 +741,49 @@ pub async fn generate_scenario_from_idea(
         ));
     };
 
-    let system_prompt = "你是注重真实生活质感与强口语交锋的多智能体沙盒编剧。请根据用户的一句话脑洞，生成一个公私信息严格隔离、张力饱满、全员说人话的对话剧本。\n\
+    let system_prompt = "你是注重逻辑自洽、真实人物质感与公私信息隔离的多智能体沙盒编剧兼规则策划师。请根据用户提供的「一句话脑洞」或「完整角色/背景设定」，生成完整的剧本与配套高级推演规则。\n\
         你必须只输出严格合法的 JSON 对象（禁止任何 Markdown 围栏或多余说明），字段如下：\n\
         {\n  \
           \"title\": \"简短吸睛的场景标题（4~12字）\",\n  \
-          \"publicPremise\": \"全员可见的纯粹客观公共场景、时间地点与初始事件（严禁包含凶手身份、作案手法或任何角色的隐藏动机/底牌）\",\n  \
-          \"globalSystemPrompt\": \"场景文风与表达限制：全员大白话口语短句、每次严格 60~90 字、严禁打比方、严禁文青腔或掉书袋、严禁结尾升华主题；底层防出戏规则已由系统自动注入，无需重复编写\",\n  \
-          \"initialTopic\": \"第1轮开场引子（必须是一个具体的动作描写、生活突发事件或第一句大白话台词开场，禁止抽象概括）\",\n  \
-          \"initialBoard\": \"初始共享白板 Markdown（仅列出全员已知的公开现场事实与基础线索，严禁泄露各自秘密）\",\n  \
+          \"publicPremise\": \"全员可见的客观公共场景、时间地点与初始事件（严禁泄露凶手身份、作案手法或任何角色的个人秘密/隐藏动机）\",\n  \
+          \"globalSystemPrompt\": \"场景文风与交互规范：需与所选标签和节奏匹配（日常/喜剧强调口语短句、接地气；悬疑/科幻/哲学/硬核科研强调逻辑严谨、表达克制、保有角色质感，不强行降维成口水话）；底层防出戏规则已由系统按标签自动注入，无需重复编写\",\n  \
+          \"initialTopic\": \"第1轮开场引子（具体的动作描写、突发事件或第一句入戏台词开场，禁止抽象概括）\",\n  \
+          \"initialBoard\": \"初始共享白板 Markdown（仅列出全员已知的公开事实、异常现象与待确认问题，严禁泄露各自秘密；日常纯闲聊可留空字符串）\",\n  \
           \"timedClues\": [\n    \
-            { \"triggerTurn\": 6, \"content\": \"（仅悬疑/推理/阵营博弈题材填写，日常闲聊请输出空数组[]）第6轮释放的中期关键客观物证或突发发现\" },\n    \
-            { \"triggerTurn\": 12, \"content\": \"第12轮释放的反转线索\" }\n  \
+            { \"triggerTurn\": 6, \"content\": \"（悬疑/推理/科幻探索/阵营博弈题材填写 2~3 条分幕线索；纯闲聊或纯思辨请输出空数组 []）第6轮释放的客观物证或突发发现\" },\n    \
+            { \"triggerTurn\": 12, \"content\": \"第12轮释放的推进/反转线索\" }\n  \
           ],\n  \
+          \"tags\": [\"主基调（必选1个）\", \"附加规则（每组最多选1个，可选0~3个）\"],\n  \
+          \"recommendedConfig\": {\n    \
+            \"intuitiveFastReply\": false,\n    \
+            \"allowPassTurn\": false,\n    \
+            \"randomMoodDice\": false,\n    \
+            \"enablePrivateNotes\": true,\n    \
+            \"enableWhiteboard\": true,\n    \
+            \"smartTurnOrder\": true\n  \
+          },\n  \
+          \"enableNarrativeArc\": true,\n  \
+          \"targetTotalTurns\": 30,\n  \
           \"agents\": [\n    \
-            { \"label\": \"真实人名或具体称呼1（如：店员阿哲）\", \"systemPrompt\": \"具体职业/身份 + 接地气的口语说话习惯 + 只有自己知道的私人底牌与隐藏动机（60~90字大白话短句）\", \"secretGoal\": \"可选暗线胜利条件（如：在不暴露某秘密的前提下将怀疑引向他人；日常闲聊可留空）\" },\n    \
-            { \"label\": \"真实人名或具体称呼2（如：司机老陈）\", \"systemPrompt\": \"具体职业/身份 + 接地气的口语说话习惯 + 只有自己知道的私人底牌与隐藏动机（60~90字大白话短句）\", \"secretGoal\": \"可选暗线胜利条件\" }\n  \
+            { \"label\": \"角色名1\", \"systemPrompt\": \"角色身份、性格、价值观、说话方式，以及只有自己知道的个人秘密与隐藏顾虑（若用户已给出详细人设，须忠实保留其核心性格、弱点、说话习惯与个人秘密）\", \"secretGoal\": \"可选暗线目标或心理守则（如：查明真相但暂不公开某秘密；日常闲聊可留空）\" },\n    \
+            { \"label\": \"角色名2\", \"systemPrompt\": \"角色2完整人设与私密底牌\", \"secretGoal\": \"可选暗线目标\" }\n  \
           ]\n\
         }\n\
-        铁律要求：\n\
-        1. publicPremise 必须保持纯粹客观，绝不能剧透凶手、真相或任何人的私人动机；\n\
-        2. agents 必须包含 2~4 个角色，全部使用具体真实人名与具体职业/身份，严禁使用“乐观派/悲观派”等抽象概念标签命名；\n\
-        3. 若脑洞属于悬疑推理或阵营博弈题材，必须在 timedClues 中设计 2~3 条中期分幕释放的关键物证（triggerTurn 建议分布在 5~18 轮之间）；非博弈题材请将 timedClues 设为空数组 []。";
+        标签白名单（必须严格使用原文，不可自造词）：\n\
+        - 主基调（从以下8个中选最贴切的1个）：\n  \
+          \"日常瞎侃\" | \"悬疑推理\" | \"硬核科研\" | \"哲学思辨\" | \"科幻推演\" | \"阵营博弈\" | \"荒诞喜剧\" | \"治愈夜话\"\n\
+        - 附加规则（以下3组互斥，每组最多选1个）：\n  \
+          1. 专注度：\"严防跑题\" 或 \"自由发散\"\n  \
+          2. 入戏度：\"坦诚AI身份\"（仅当角色打破第四面墙、坦然承认自己是大模型助手交流时使用） 或 \"完全沉浸入戏\"（绝大多数剧本选此项；注意：即使剧情设定角色在世界观内是科幻人工智能意识，只要按剧情角色扮演不跳出剧本，也必须选 \"完全沉浸入戏\"）\n  \
+          3. 节奏深度：\"短句快节奏\"（口语短句秒回） 或 \"深度长推演\"（充分展开推理、情绪或哲学思辨）\n\
+        规则与节奏判断铁律：\n\
+        1. 若用户只给了简短灵感，请主动扩写具体真实人名与丰富设定；若用户已经贴入完整角色名、性格弱点、个人秘密与背景故事，必须忠实保留原角色名与核心设定细节，并严格区分公共信息（publicPremise）与私人秘密（各自 systemPrompt / secretGoal）；\n\
+        2. agents 必须包含 2~4 个角色；\n\
+        3. recommendedConfig 须与题材自洽：悬疑/博弈/带个人秘密的多角戏开启 enablePrivateNotes 与 enableWhiteboard，关闭 randomMoodDice；日常闲聊或荒诞喜剧可按需开启 intuitiveFastReply、allowPassTurn、randomMoodDice；三人及以上动态场景建议开启 smartTurnOrder；\n\
+        4. 若故事存在明确悬念、阶段推进事件或需在有限轮次内收束抉择（尤其当 timedClues 非空时），将 enableNarrativeArc 设为 true，并合理设定 targetTotalTurns（通常 20~45 轮，且需大于最后一条 timedClue 的 triggerTurn）；纯粹开放式日常闲聊设为 false。";
 
-    let user_prompt = format!("一句话脑洞：{}", idea.trim());
-    let raw = call_json_completion(client, node, system_prompt, &user_prompt, 0.8).await?;
+    let user_prompt = format!("剧本灵感或设定素材：\n{}", idea.trim());
+    let raw = call_json_completion(client, node, system_prompt, &user_prompt, 0.7).await?;
     parse_generated_scenario_json(&raw)
 }
 
@@ -1072,10 +1102,62 @@ mod tests {
         assert_eq!(sc.title, "暴雪山庄时间局");
         assert_eq!(sc.agents.len(), 3);
         assert_eq!(sc.agents[1].label, "医生");
+        assert!(sc.tags.is_empty());
+        assert_eq!(sc.enable_narrative_arc, Some(false));
+        assert_eq!(sc.target_total_turns, Some(30));
+        assert_eq!(
+            sc.recommended_config.as_ref().and_then(|c| c.smart_turn_order),
+            Some(true)
+        );
 
         let report = "## 3. 智能体行为画像\n- **阿哲**: 表面插科打诨，实则步步试探对方底细。\n- **老陈**: 沉稳施压，善于反向设套。";
         let traits = extract_agent_traits_from_report(report, "阿哲");
         assert!(traits.contains("步步试探"));
+    }
+
+    #[test]
+    fn test_parse_generated_scenario_normalizes_tags_rules_and_narrative_arc() {
+        let raw_scenario = r#"{
+            "title": "三层门外的来信",
+            "publicPremise": "公元2187年地下观测站收到匿名来信。",
+            "globalSystemPrompt": "保持冷静克制与逻辑推理。",
+            "initialTopic": "凌晨三点，通讯台吐出一条神秘讯息。",
+            "initialBoard": "- 地下第三层未见于建筑档案",
+            "timedClues": [
+                { "triggerTurn": 6, "content": "七年前的记忆校验日志弹出。" },
+                { "triggerTurn": 12, "content": "门禁屏幕亮起：待选 1。" }
+            ],
+            "tags": ["悬疑推理", "科幻推演", "严防跑题", "自由发散", "幻觉标签", "完全沉浸入戏", "深度长推演"],
+            "recommendedConfig": {
+                "intuitiveFastReply": false,
+                "allowPassTurn": false,
+                "randomMoodDice": true,
+                "enablePrivateNotes": true,
+                "enableWhiteboard": true,
+                "smartTurnOrder": true
+            },
+            "enableNarrativeArc": true,
+            "targetTotalTurns": 999,
+            "agents": [
+                {"label": "沈序", "systemPrompt": "理性主义者", "secretGoal": "守住过往决定"},
+                {"label": "林晚", "systemPrompt": "浪漫理想主义者", "secretGoal": "核实记忆真伪"},
+                {"label": "陆离", "systemPrompt": "自由怀疑主义者", "secretGoal": "隐瞒部分真相"}
+            ]
+        }"#;
+        let sc = parse_generated_scenario_json(raw_scenario).unwrap();
+        assert_eq!(
+            sc.tags,
+            vec!["悬疑推理", "严防跑题", "完全沉浸入戏", "深度长推演"]
+        );
+        let rec = sc.recommended_config.expect("recommendedConfig");
+        assert_eq!(rec.random_mood_dice, Some(false));
+        assert_eq!(rec.enable_private_notes, Some(true));
+        assert_eq!(rec.enable_whiteboard, Some(true));
+        assert_eq!(rec.intuitive_fast_reply, Some(false));
+        assert_eq!(rec.allow_pass_turn, Some(false));
+        assert_eq!(rec.smart_turn_order, Some(true));
+        assert_eq!(sc.enable_narrative_arc, Some(true));
+        assert_eq!(sc.target_total_turns, Some(500));
     }
 
     #[test]
@@ -1098,7 +1180,7 @@ mod tests {
         assert_eq!(parsed.relationship_matrix[1].trust_score, 25);
         assert!(parsed.director_event.as_deref().unwrap().contains("外卖员"));
 
-        let cal = build_observer_tag_calibration(&["硬核科研".to_string(), "严防跑题".to_string()]);
+        let cal = build_observer_calibration(&["硬核科研".to_string(), "严防跑题".to_string()]);
         assert!(cal.contains("硬核科研"));
         assert!(cal.contains("严防跑题"));
 

@@ -12,9 +12,10 @@ import {
 } from "../utils/config";
 import {
   applyTagLocksToMechanics,
+  assignMechanicsToConfig,
+  extractMechanicsFromConfig,
   toggleExperimentTag,
 } from "../constants/experimentTags";
-import type { MechanicKey } from "../constants/mechanicDescriptions";
 import {
   disambiguateAgentLabel,
   duplicateLabelSet,
@@ -65,22 +66,13 @@ const duplicateLabels = computed(() =>
 
 function handleToggleTag(tagId: string) {
   if (!draftConfig.value) return;
-  const currentMech: Record<MechanicKey, boolean> = {
-    intuitiveFastReply: Boolean(draftConfig.value.intuitiveFastReply),
-    allowPassTurn: Boolean(draftConfig.value.allowPassTurn),
-    randomMoodDice: Boolean(draftConfig.value.randomMoodDice),
-    enablePrivateNotes: Boolean(draftConfig.value.enablePrivateNotes),
-    enableBoardTools: draftConfig.value.enableBoardTools ?? true,
-    enableSmartSelector: draftConfig.value.enableSmartSelector ?? true,
-  };
-  const res = toggleExperimentTag(draftConfig.value.tags ?? [], tagId, currentMech);
+  const res = toggleExperimentTag(
+    draftConfig.value.tags ?? [],
+    tagId,
+    extractMechanicsFromConfig(draftConfig.value)
+  );
   draftConfig.value.tags = res.tags;
-  draftConfig.value.intuitiveFastReply = res.mechanics.intuitiveFastReply;
-  draftConfig.value.allowPassTurn = res.mechanics.allowPassTurn;
-  draftConfig.value.randomMoodDice = res.mechanics.randomMoodDice;
-  draftConfig.value.enablePrivateNotes = res.mechanics.enablePrivateNotes;
-  draftConfig.value.enableBoardTools = res.mechanics.enableBoardTools;
-  draftConfig.value.enableSmartSelector = res.mechanics.enableSmartSelector;
+  assignMechanicsToConfig(draftConfig.value, res.mechanics);
 }
 
 function handleClearTags() {
@@ -147,15 +139,11 @@ function submit(autoStep: boolean) {
   draftConfig.value.agents.forEach((a, idx) => {
     a.label = effectiveAgentLabel(a, idx);
   });
-  const patched = applyTagLocksToMechanics(draftConfig.value.tags ?? [], {
-    intuitiveFastReply: Boolean(draftConfig.value.intuitiveFastReply),
-    allowPassTurn: Boolean(draftConfig.value.allowPassTurn),
-    randomMoodDice: Boolean(draftConfig.value.randomMoodDice),
-    enablePrivateNotes: Boolean(draftConfig.value.enablePrivateNotes),
-    enableBoardTools: draftConfig.value.enableBoardTools ?? true,
-    enableSmartSelector: draftConfig.value.enableSmartSelector ?? true,
-  });
-  Object.assign(draftConfig.value, patched);
+  const patched = applyTagLocksToMechanics(
+    draftConfig.value.tags ?? [],
+    extractMechanicsFromConfig(draftConfig.value)
+  );
+  assignMechanicsToConfig(draftConfig.value, patched);
 
   const synced = syncConfigWithApiProfiles(draftConfig.value, props.apiProfiles);
 

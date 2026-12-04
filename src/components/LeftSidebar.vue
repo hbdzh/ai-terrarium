@@ -22,7 +22,7 @@ import {
   RefreshCw,
 } from "lucide-vue-next";
 import type { CharacterCard, ExperimentSummary } from "../types";
-import { isMacOS, isWindows, isDesktopOS, isMobileOS } from "../utils/platform";
+import { isMacOS, isWindows, isDesktopOS, isMobileOS, isHarmonyDesktop } from "../utils/platform";
 import AdaptiveModal from "./ui/AdaptiveModal.vue";
 
 const props = defineProps<{
@@ -143,13 +143,14 @@ function cancelDelete() {
 
 <template>
   <div
+    :data-left-sidebar="!inSheet ? '' : undefined"
     class="h-full w-full flex flex-col select-none overflow-hidden antialiased"
     :class="
-      isWindows && !inSheet
-        ? 'bg-transparent'
-        : isMacOS && !inSheet
-          ? 'bg-[#F6F6F8]/55 dark:bg-[#141418]/55 border-r border-black/[0.06] dark:border-white/[0.08]'
-          : 'bg-[#F9F9FB] border-r border-black/[0.035]'
+      (isWindows || isMacOS || isHarmonyDesktop) && !inSheet
+        ? isWindows
+          ? 'bg-transparent'
+          : 'bg-transparent border-r border-black/[0.06] dark:border-white/[0.08]'
+        : 'bg-[#F9F9FB] border-r border-black/[0.035]'
     "
   >
     <!-- Top New Experiment Row + Lightweight Search (ChatGPT/Codex Sidebar style) -->
@@ -185,7 +186,7 @@ function cancelDelete() {
         <input
           v-model="searchQuery"
           placeholder="搜索推演记录"
-          class="w-full pl-8.5 md:pl-8 pr-7 py-2 md:py-1.5 text-[13.5px] md:text-[13px] text-[#1D1D1F] placeholder:text-slate-400 outline-none transition-all"
+          class="w-full pl-8.5 md:pl-8 pr-7 py-2 md:py-1.5 text-[13.5px] md:text-[13px] text-[#1D1D1F] placeholder:text-slate-400 outline-none transition-colors"
           :class="
             inSheet
               ? 'rounded-xl bg-white border border-black/[0.06] focus:border-black/20'
@@ -206,7 +207,8 @@ function cancelDelete() {
     <!-- Middle History Experiments List (Single-line minimal items on desktop, rich on touch sheet) -->
     <div class="relative flex-1 min-h-0 flex flex-col">
       <div
-        v-if="!((isWindows || isMacOS) && !inSheet)"
+        v-if="!((isWindows || isMacOS || isHarmonyDesktop) && !inSheet)"
+        data-sidebar-fade
         class="pointer-events-none absolute inset-x-0 top-0 h-3.5 z-10 bg-gradient-to-b from-[#F9F9FB] via-[#F9F9FB]/80 to-transparent"
       ></div>
       <div class="flex-1 min-h-0 overflow-y-auto px-2.5 py-1.5 space-y-0.5">
@@ -260,7 +262,7 @@ function cancelDelete() {
           v-if="experiments.length > 1"
           type="button"
           @click.stop="requestDelete(item.id)"
-          class="shrink-0 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 w-8 h-8 md:w-7 md:h-7 flex items-center justify-center rounded-xl md:rounded-lg hover:bg-[var(--ds-danger-soft)] text-slate-400 hover:text-[var(--ds-danger)] transition-all"
+          class="shrink-0 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 w-8 h-8 md:w-7 md:h-7 flex items-center justify-center rounded-xl md:rounded-lg hover:bg-[var(--ds-danger-soft)] text-slate-400 hover:text-[var(--ds-danger)] transition-[opacity,background-color,color]"
           title="删除推演"
         >
           <Trash2 class="w-4 h-4 md:w-3.5 md:h-3.5" />
@@ -269,7 +271,8 @@ function cancelDelete() {
       </TransitionGroup>
       </div>
       <div
-        v-if="!((isWindows || isMacOS) && !inSheet)"
+        v-if="!((isWindows || isMacOS || isHarmonyDesktop) && !inSheet)"
+        data-sidebar-fade
         class="pointer-events-none absolute inset-x-0 bottom-0 h-4 z-10 bg-gradient-to-t from-[#F9F9FB] via-[#F9F9FB]/85 to-transparent"
       ></div>
     </div>
@@ -284,7 +287,7 @@ function cancelDelete() {
         <button
           type="button"
           @click="cardModalOpen = true"
-          class="flex items-center justify-center rounded-lg text-slate-600 hover:text-[#1D1D1F] hover:bg-black/[0.05] hover:scale-[1.06] active:scale-[0.95] transition-all duration-150 outline-none"
+          class="flex items-center justify-center rounded-lg text-slate-600 hover:text-[#1D1D1F] hover:bg-black/[0.05] hover:scale-[1.06] active:scale-[0.95] transition-[color,background-color,transform] duration-150 outline-none"
           :class="isMobileOS ? 'w-9 h-9' : 'w-8 h-8'"
           :title="`角色库 (${characterCards.length})`"
         >
@@ -295,7 +298,7 @@ function cancelDelete() {
           type="button"
           @click="emit('distillImprints')"
           :disabled="(currentTotalTurns ?? 0) === 0 || distillingImprints"
-          class="flex items-center justify-center rounded-lg text-slate-600 hover:text-[#1D1D1F] hover:bg-black/[0.05] hover:scale-[1.06] active:scale-[0.95] transition-all duration-150 outline-none disabled:opacity-35 disabled:pointer-events-none"
+          class="flex items-center justify-center rounded-lg text-slate-600 hover:text-[#1D1D1F] hover:bg-black/[0.05] hover:scale-[1.06] active:scale-[0.95] transition-[color,background-color,transform] duration-150 outline-none disabled:opacity-35 disabled:pointer-events-none"
           :class="isMobileOS ? 'w-9 h-9' : 'w-8 h-8'"
           title="总结经历到角色库"
         >
@@ -389,7 +392,7 @@ function cancelDelete() {
             ref="ioTriggerRef"
             type="button"
             @click="toggleDesktopIoMenu"
-            class="flex items-center justify-center rounded-lg hover:scale-[1.06] active:scale-[0.95] transition-all duration-150 outline-none"
+            class="flex items-center justify-center rounded-lg hover:scale-[1.06] active:scale-[0.95] transition-[color,background-color,transform] duration-150 outline-none"
             :class="[
               isMobileOS ? 'w-9 h-9' : 'w-8 h-8',
               ioMenuOpen ? 'bg-black/[0.06] text-[#1D1D1F]' : 'text-slate-600 hover:text-[#1D1D1F] hover:bg-black/[0.05]',
@@ -404,7 +407,7 @@ function cancelDelete() {
       <button
         type="button"
         @click="emit('openSettings')"
-        class="flex items-center justify-center rounded-lg text-slate-600 hover:text-[#1D1D1F] hover:bg-black/[0.05] hover:scale-[1.06] active:scale-[0.95] transition-all duration-150 outline-none"
+        class="flex items-center justify-center rounded-lg text-slate-600 hover:text-[#1D1D1F] hover:bg-black/[0.05] hover:scale-[1.06] active:scale-[0.95] transition-[color,background-color,transform] duration-150 outline-none"
         :class="isMobileOS ? 'w-9 h-9' : 'w-8 h-8'"
         :title="isMacOS ? '设置 (⌘,)' : isDesktopOS ? '设置 (Ctrl+,)' : '设置'"
       >

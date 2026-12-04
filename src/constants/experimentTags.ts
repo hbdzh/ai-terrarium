@@ -1,4 +1,6 @@
+import type { PresetConfigOverrides } from "../types";
 import type { MechanicKey } from "./mechanicDescriptions";
+import rawTagCatalog from "./experimentTags.json";
 
 export interface ExperimentTagSpec {
   id: string;
@@ -9,116 +11,26 @@ export interface ExperimentTagSpec {
   lockOff?: MechanicKey[];
 }
 
-export const MAIN_TONE_TAGS: ExperimentTagSpec[] = [
-  {
-    id: "日常瞎侃",
-    label: "日常瞎侃",
-    desc: "群聊口语风格，支持自然跑题与调侃",
-    autoOn: ["randomMoodDice", "allowPassTurn", "intuitiveFastReply"],
-    lockOff: ["enablePrivateNotes"],
-  },
-  {
-    id: "悬疑推理",
-    label: "悬疑推理",
-    desc: "信息差试探，各自保留底牌",
-    autoOn: ["enablePrivateNotes", "enableBoardTools"],
-    autoOff: ["intuitiveFastReply"],
-    lockOff: ["randomMoodDice"],
-  },
-  {
-    id: "硬核科研",
-    label: "硬核科研",
-    desc: "紧扣核心命题推演，注重逻辑与事实",
-    autoOn: ["enableBoardTools"],
-    lockOff: ["randomMoodDice", "enablePrivateNotes", "intuitiveFastReply"],
-  },
-  {
-    id: "哲学思辨",
-    label: "哲学思辨",
-    desc: "专注概念拆解与逻辑交锋，深入追问",
-    autoOn: ["enableBoardTools"],
-    lockOff: ["randomMoodDice", "intuitiveFastReply"],
-  },
-  {
-    id: "科幻推演",
-    label: "科幻推演",
-    desc: "基于设定的边界推演，表达冷静克制",
-    autoOn: ["enableBoardTools"],
-    lockOff: ["randomMoodDice"],
-  },
-  {
-    id: "阵营博弈",
-    label: "阵营博弈",
-    desc: "多方利益冲突，支持拉拢与私下密谋",
-    autoOn: ["enablePrivateNotes", "enableBoardTools"],
-    lockOff: ["randomMoodDice"],
-  },
-  {
-    id: "荒诞喜剧",
-    label: "荒诞喜剧",
-    desc: "一本正经地制造反差幽默",
-    autoOn: ["randomMoodDice", "allowPassTurn", "intuitiveFastReply"],
-    lockOff: ["enablePrivateNotes"],
-  },
-  {
-    id: "治愈夜话",
-    label: "治愈夜话",
-    desc: "温和陪伴与深夜倾诉，语气细腻自然",
-    autoOn: ["intuitiveFastReply"],
-    lockOff: ["enablePrivateNotes", "randomMoodDice"],
-  },
-];
-
 export interface BoundaryPairSpec {
   id: string;
   left: ExperimentTagSpec;
   right: ExperimentTagSpec;
 }
 
-export const BOUNDARY_TAG_PAIRS: BoundaryPairSpec[] = [
-  {
-    id: "topic_focus",
-    left: {
-      id: "严防跑题",
-      label: "严防跑题",
-      desc: "紧扣主线话题，关闭随机情绪扰动",
-      lockOff: ["randomMoodDice"],
-    },
-    right: {
-      id: "自由发散",
-      label: "自由发散",
-      desc: "允许跨话题跳跃与自由联想",
-    },
-  },
-  {
-    id: "ai_identity",
-    left: {
-      id: "坦诚AI身份",
-      label: "坦诚AI身份",
-      desc: "允许角色坦然承认 AI 身份",
-    },
-    right: {
-      id: "完全沉浸入戏",
-      label: "完全沉浸入戏",
-      desc: "保持角色扮演，不跳出设定",
-    },
-  },
-  {
-    id: "pacing_depth",
-    left: {
-      id: "短句快节奏",
-      label: "短句快节奏",
-      desc: "开启快反应模式，发言控制在 70 字内",
-      autoOn: ["intuitiveFastReply"],
-    },
-    right: {
-      id: "深度长推演",
-      label: "深度长推演",
-      desc: "关闭快反应模式，保留完整思考过程",
-      autoOff: ["intuitiveFastReply"],
-    },
-  },
-];
+export interface MechanicsConfigLike {
+  intuitiveFastReply?: boolean;
+  allowPassTurn?: boolean;
+  randomMoodDice?: boolean;
+  enablePrivateNotes?: boolean;
+  enableBoardTools?: boolean;
+  enableSmartSelector?: boolean;
+}
+
+export const MAIN_TONE_TAGS: ExperimentTagSpec[] =
+  rawTagCatalog.mainTones as ExperimentTagSpec[];
+
+export const BOUNDARY_TAG_PAIRS: BoundaryPairSpec[] =
+  rawTagCatalog.boundaryPairs as BoundaryPairSpec[];
 
 const ALL_TAG_MAP = new Map<string, ExperimentTagSpec>();
 for (const t of MAIN_TONE_TAGS) {
@@ -131,6 +43,58 @@ for (const p of BOUNDARY_TAG_PAIRS) {
 
 export function getTagSpec(tagId: string): ExperimentTagSpec | undefined {
   return ALL_TAG_MAP.get(tagId);
+}
+
+export function extractMechanicsFromConfig(
+  cfg: MechanicsConfigLike
+): Record<MechanicKey, boolean> {
+  return {
+    intuitiveFastReply: Boolean(cfg.intuitiveFastReply),
+    allowPassTurn: Boolean(cfg.allowPassTurn),
+    randomMoodDice: Boolean(cfg.randomMoodDice),
+    enablePrivateNotes: Boolean(cfg.enablePrivateNotes),
+    enableBoardTools: cfg.enableBoardTools ?? true,
+    enableSmartSelector: cfg.enableSmartSelector ?? true,
+  };
+}
+
+export function assignMechanicsToConfig(
+  target: MechanicsConfigLike,
+  mechanics: Record<MechanicKey, boolean>
+): void {
+  target.intuitiveFastReply = mechanics.intuitiveFastReply;
+  target.allowPassTurn = mechanics.allowPassTurn;
+  target.randomMoodDice = mechanics.randomMoodDice;
+  target.enablePrivateNotes = mechanics.enablePrivateNotes;
+  target.enableBoardTools = mechanics.enableBoardTools;
+  target.enableSmartSelector = mechanics.enableSmartSelector;
+}
+
+export function mechanicsToPresetOverrides(
+  mechanics: Record<MechanicKey, boolean>
+): PresetConfigOverrides {
+  return {
+    allowPassTurn: mechanics.allowPassTurn,
+    randomMoodDice: mechanics.randomMoodDice,
+    intuitiveFastReply: mechanics.intuitiveFastReply,
+    enableWhiteboard: mechanics.enableBoardTools,
+    enablePrivateNotes: mechanics.enablePrivateNotes,
+    smartTurnOrder: mechanics.enableSmartSelector,
+  };
+}
+
+export function presetOverridesToMechanics(
+  rec?: PresetConfigOverrides | null,
+  fallback?: Record<MechanicKey, boolean>
+): Record<MechanicKey, boolean> {
+  return {
+    intuitiveFastReply: rec?.intuitiveFastReply ?? fallback?.intuitiveFastReply ?? false,
+    allowPassTurn: rec?.allowPassTurn ?? fallback?.allowPassTurn ?? false,
+    randomMoodDice: rec?.randomMoodDice ?? fallback?.randomMoodDice ?? false,
+    enablePrivateNotes: rec?.enablePrivateNotes ?? fallback?.enablePrivateNotes ?? false,
+    enableBoardTools: rec?.enableWhiteboard ?? fallback?.enableBoardTools ?? true,
+    enableSmartSelector: rec?.smartTurnOrder ?? fallback?.enableSmartSelector ?? true,
+  };
 }
 
 /** Returns a map of MechanicKey -> locking tag label (or null if unlocked). */

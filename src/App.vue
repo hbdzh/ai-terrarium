@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, markRaw, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useWindowSize } from "@vueuse/core";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Telescope, ClipboardList, X, Copy, Check, Code2, Scissors, ClipboardPaste, TextSelect, PanelLeft, PanelRight } from "lucide-vue-next";
-import { isMacOS, isWindows, isDesktopOS, isMobileOS, isHarmonyOS } from "./utils/platform";
+import { isMacOS, isWindows, isDesktopOS, isMobileOS, isHarmonyOS, isHarmonyDesktop } from "./utils/platform";
 import { saveTextWithDialog, saveBinaryWithDialog, openTextWithDialog } from "./utils/fileActions";
 import { writeClipboardText, readClipboardText } from "./utils/clipboard";
 import { warmupMarkdownParser } from "./utils/markdown";
@@ -547,8 +547,11 @@ async function execContextAction(action: "cut" | "copy" | "paste" | "selectAll")
 }
 
 let uninstallGlobalTooltip: (() => void) | null = null;
+let stopOhosWs: (() => void) | null = null;
 
 onUnmounted(() => {
+  stopOhosWs?.();
+  stopOhosWs = null;
   uninstallGlobalTooltip?.();
   uninstallGlobalTooltip = null;
   window.removeEventListener("keydown", handleGlobalKeydown);
@@ -633,7 +636,7 @@ function showToast(msg: string) {
   }, 4200);
 }
 
-function bumpActiveExperimentSummary(totalTurns?: number, totalTokens?: number) {
+function bumpActiveExperimentSummary(totalTurns?: number, totalTokens?: number, titleOverride?: string) {
   const cur = experiment.value;
   if (!cur) return;
   const idx = experiments.value.findIndex((item) => item.id === cur.id);
@@ -644,6 +647,7 @@ function bumpActiveExperimentSummary(totalTurns?: number, totalTokens?: number) 
   const nowIso = new Date().toISOString();
   const updated: ExperimentSummary = {
     ...experiments.value[idx],
+    title: titleOverride ?? cur.title,
     totalTurns: totalTurns ?? cur.totalTurns,
     totalTokens: totalTokens ?? cur.totalTokens,
     updatedAt: nowIso,
@@ -655,6 +659,55 @@ function bumpActiveExperimentSummary(totalTurns?: number, totalTokens?: number) 
     next.splice(idx, 1);
     next.unshift(updated);
     experiments.value = next;
+  }
+}
+
+function freezeDetailMessages(exp: ExperimentDetail): ExperimentDetail {
+  exp.messages = exp.messages.map((m) => markRaw(m));
+  if (exp.totalMessageCount === undefined) {
+    exp.totalMessageCount = exp.messages.length;
+  }
+  return exp;
+}
+
+let loadingOlderInFlight = false;
+async function loadOlderMessagesFromDb(minTurn?: number) {
+  const cur = experiment.value;
+  if (!cur || loadingOlderInFlight) return;
+  const totalCount = cur.totalMessageCount ?? cur.messages.length;
+  if (cur.messages.length >= totalCount) return;
+
+  loadingOlderInFlight = true;
+  const targetExpId = cur.id;
+  const earliestSeq = cur.messages[0]?.seq ?? null;
+  try {
+    const older = await invoke<TimelineMessage[]>("load_older_messages", {
+      experimentId: targetExpId,
+      beforeSeq: earliestSeq,
+      limit: 60,
+      minTurn: minTurn ?? null,
+    });
+    if (experiment.value?.id !== targetExpId || older.length === 0) return;
+    const existingIds = new Set(experiment.value.messages.map((m) => m.id));
+    const uniqueOlder = older.filter((m) => !existingIds.has(m.id)).map((m) => markRaw(m));
+    if (uniqueOlder.length > 0) {
+      experiment.value.messages = [...uniqueOlder, ...experiment.value.messages];
+    }
+  } finally {
+    loadingOlderInFlight = false;
+  }
+}
+
+async function ensureAllMessagesLoaded() {
+  const cur = experiment.value;
+  if (!cur) return;
+  const totalCount = cur.totalMessageCount ?? cur.messages.length;
+  if (cur.messages.length >= totalCount) return;
+  const full = await invoke<ExperimentDetail>("get_experiment_full", {
+    experimentId: cur.id,
+  });
+  if (experiment.value?.id === full.id) {
+    experiment.value = freezeDetailMessages(full);
   }
 }
 
@@ -753,10 +806,14 @@ function handleStreamEvent(ev: StreamEvent) {
       }
       break;
 
-    case "message_added":
-      experiment.value.messages.push(ev.message);
+    case "message_added": {
+      const prevTotal =
+        experiment.value.totalMessageCount ?? experiment.value.messages.length;
+      experiment.value.messages.push(markRaw(ev.message));
+      experiment.value.totalMessageCount = prevTotal + 1;
       bumpActiveExperimentSummary();
       break;
+    }
 
     case "stream_start":
       resetStreamDeltaBuffer();
@@ -804,14 +861,18 @@ function handleStreamEvent(ev: StreamEvent) {
       }
       break;
 
-    case "stream_end":
+    case "stream_end": {
       resetStreamDeltaBuffer();
       streaming.value = null;
-      experiment.value.messages.push(ev.message);
+      const prevTotal =
+        experiment.value.totalMessageCount ?? experiment.value.messages.length;
+      experiment.value.messages.push(markRaw(ev.message));
+      experiment.value.totalMessageCount = prevTotal + 1;
       experiment.value.totalTurns = ev.totalTurns;
       experiment.value.totalTokens = ev.totalTokens;
       bumpActiveExperimentSummary(ev.totalTurns, ev.totalTokens);
       break;
+    }
 
     case "observer_started":
       observerRunning.value = true;
@@ -927,6 +988,9 @@ onMounted(async () => {
   }
   if (isMacOS) {
     document.documentElement.classList.add("mac-vibrancy");
+  }
+  if (isHarmonyDesktop) {
+    document.documentElement.classList.add("ohos-vibrancy");
   }
   if (isMobileOS) {
     document.documentElement.classList.add("mobile-os");
@@ -1044,19 +1108,80 @@ onMounted(async () => {
   ch.onmessage = handleStreamEvent;
 
   if (isHarmonyOS) {
-    invoke<number | null>("get_ohos_stream_ws_port")
-      .then((wsPort) => {
-        if (!wsPort) return;
-        const ws = new WebSocket(`ws://127.0.0.1:${wsPort}/ws`);
-        ws.onmessage = (ev) => {
-          try {
-            handleStreamEvent(JSON.parse(ev.data as string) as StreamEvent);
-          } catch {
-            // Ignore malformed WS payloads
-          }
-        };
-      })
-      .catch(() => {});
+    let wsInstance: WebSocket | null = null;
+    let wsPortCached: number | null = null;
+    let reconnectTimer: number | null = null;
+    let reconnectAttempt = 0;
+    let disposed = false;
+
+    const connectOhosWs = async () => {
+      if (disposed) return;
+      if (!wsPortCached) {
+        wsPortCached = await invoke<number | null>("get_ohos_stream_ws_port").catch(() => null);
+      }
+      if (!wsPortCached || disposed) return;
+      if (
+        wsInstance &&
+        (wsInstance.readyState === WebSocket.OPEN ||
+          wsInstance.readyState === WebSocket.CONNECTING)
+      ) {
+        return;
+      }
+      const ws = new WebSocket(`ws://127.0.0.1:${wsPortCached}/ws`);
+      wsInstance = ws;
+      ws.onopen = () => {
+        reconnectAttempt = 0;
+      };
+      ws.onmessage = (ev) => {
+        try {
+          handleStreamEvent(JSON.parse(ev.data as string) as StreamEvent);
+        } catch {
+          // Ignore malformed WS payloads
+        }
+      };
+      ws.onclose = () => {
+        if (wsInstance === ws) {
+          wsInstance = null;
+        }
+        if (disposed) return;
+        const delay = Math.min(4000, 300 * Math.pow(2, reconnectAttempt));
+        reconnectAttempt += 1;
+        if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+        reconnectTimer = window.setTimeout(() => {
+          reconnectTimer = null;
+          void connectOhosWs();
+        }, delay);
+      };
+      ws.onerror = () => {
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+      };
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void connectOhosWs();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    stopOhosWs = () => {
+      disposed = true;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      try {
+        wsInstance?.close();
+      } catch {
+        // ignore
+      }
+      wsInstance = null;
+    };
+    void connectOhosWs();
   }
 
   // Show main window once Vue has rendered the initial frame to avoid white flash
@@ -1070,7 +1195,7 @@ onMounted(async () => {
   await Promise.all([
     invoke("register_stream_channel", { channel: ch }),
     initialDataPromises.activeExperiment.then((activeExp) => {
-      experiment.value = activeExp;
+      experiment.value = freezeDetailMessages(activeExp);
     }),
     initialDataPromises.experiments.then((list) => {
       experiments.value = list;
@@ -1157,13 +1282,19 @@ async function saveApiProfiles(nextProfiles: ApiProfile[]) {
 
 async function saveConfig(newConfig: ExperimentConfig) {
   if (!experiment.value) return;
+  const prevMessages = experiment.value.messages;
+  const prevTotalCount = experiment.value.totalMessageCount;
   const updated = await invoke<ExperimentDetail>("update_experiment", {
     experimentId: experiment.value.id,
     title: experiment.value.title,
     config: newConfig,
   });
-  experiment.value = updated;
-  await refreshExperiments();
+  experiment.value = {
+    ...updated,
+    messages: prevMessages,
+    totalMessageCount: prevTotalCount ?? updated.totalMessageCount ?? prevMessages.length,
+  };
+  bumpActiveExperimentSummary(updated.totalTurns, updated.totalTokens, updated.title);
   showToast("配置已保存");
 }
 
@@ -1179,13 +1310,19 @@ async function handleDeletePreset(presetId: string) {
 
 async function renameExperiment(newTitle: string) {
   if (!experiment.value) return;
+  const prevMessages = experiment.value.messages;
+  const prevTotalCount = experiment.value.totalMessageCount;
   const updated = await invoke<ExperimentDetail>("update_experiment", {
     experimentId: experiment.value.id,
     title: newTitle,
     config: experiment.value.config,
   });
-  experiment.value = updated;
-  await refreshExperiments();
+  experiment.value = {
+    ...updated,
+    messages: prevMessages,
+    totalMessageCount: prevTotalCount ?? updated.totalMessageCount ?? prevMessages.length,
+  };
+  bumpActiveExperimentSummary(updated.totalTurns, updated.totalTokens, updated.title);
 }
 
 async function selectExperiment(id: string) {
@@ -1198,10 +1335,10 @@ async function selectExperiment(id: string) {
   contextActiveTokens.value = 0;
   boardLastActor.value = "";
   boardLastReason.value = "";
-  experiment.value = await invoke<ExperimentDetail>("switch_experiment", {
+  const loaded = await invoke<ExperimentDetail>("switch_experiment", {
     experimentId: id,
   });
-  await refreshExperiments();
+  experiment.value = freezeDetailMessages(loaded);
 }
 
 async function createNewExperiment(title: string, config: ExperimentConfig) {
@@ -1214,10 +1351,11 @@ async function createNewExperiment(title: string, config: ExperimentConfig) {
   contextActiveTokens.value = 0;
   boardLastActor.value = "";
   boardLastReason.value = "";
-  experiment.value = await invoke<ExperimentDetail>("create_experiment", {
+  const created = await invoke<ExperimentDetail>("create_experiment", {
     title,
     config,
   });
+  experiment.value = freezeDetailMessages(created);
   await refreshExperiments();
 }
 
@@ -1234,7 +1372,7 @@ async function handleFork(payload: { turnNumber: number; messageId?: string | nu
     editMessageId: null,
     editContent: null,
   });
-  experiment.value = forked;
+  experiment.value = freezeDetailMessages(forked);
   await refreshExperiments();
   forkTweakOpen.value = true;
   showToast(`已开启平行宇宙分支「${forked.title}」`);
@@ -1246,14 +1384,20 @@ async function handleSaveForkTweak(payload: {
   autoStep: boolean;
 }) {
   if (!experiment.value) return;
+  const prevMessages = experiment.value.messages;
+  const prevTotalCount = experiment.value.totalMessageCount;
   const updated = await invoke<ExperimentDetail>("update_experiment", {
     experimentId: experiment.value.id,
     title: payload.title,
     config: payload.config,
   });
-  experiment.value = updated;
+  experiment.value = {
+    ...updated,
+    messages: prevMessages,
+    totalMessageCount: prevTotalCount ?? updated.totalMessageCount ?? prevMessages.length,
+  };
   forkTweakOpen.value = false;
-  await refreshExperiments();
+  bumpActiveExperimentSummary(updated.totalTurns, updated.totalTokens, updated.title);
   showToast("分支变量已保存");
   if (payload.autoStep) {
     await stepEngine();
@@ -1278,7 +1422,7 @@ async function handleEditAndReplay(payload: {
     editMessageId: payload.messageId,
     editContent: payload.content,
   });
-  experiment.value = forked;
+  experiment.value = freezeDetailMessages(forked);
   await refreshExperiments();
   showToast(`已改写第 ${payload.turnNumber} 轮并创建重演分支`);
   if (!missingKeys.value) {
@@ -1340,7 +1484,7 @@ async function deleteExperiment(id: string) {
   const next = await invoke<ExperimentDetail>("delete_experiment", {
     experimentId: id,
   });
-  experiment.value = next;
+  experiment.value = freezeDetailMessages(next);
   await refreshExperiments();
 }
 
@@ -1553,7 +1697,7 @@ async function handleImportScenario() {
     contextUsagePct.value = null;
     contextActiveTokens.value = 0;
     const created = await invoke<ExperimentDetail>("import_scenario_package", { pkg });
-    experiment.value = created;
+    experiment.value = freezeDetailMessages(created);
     await refreshExperiments();
     showToast(`已导入剧本「${created.title}」并就绪开局`);
   } catch (err: any) {
@@ -1615,6 +1759,7 @@ async function exportPurePng() {
   if (!experiment.value) return;
   try {
     showToast("正在渲染 Apple 书卷风纯享剧本长图...");
+    await ensureAllMessagesLoaded();
     const bytes = await renderPureScriptPngBytes(experiment.value);
     const safeName = experiment.value.title.replace(/[\\/:*?"<>|]/g, "_");
     const saved = await saveBinaryWithDialog({
@@ -1632,6 +1777,7 @@ async function exportPurePng() {
 
 async function exportPurePdf() {
   if (!experiment.value) return;
+  await ensureAllMessagesLoaded();
   window.dispatchEvent(new CustomEvent("terrarium:prepare-print", { detail: { mode: "pure" } }));
   await nextTick();
   window.print();
@@ -1641,6 +1787,7 @@ async function exportPurePdf() {
 async function exportReplayMd() {
   if (!experiment.value) return;
   try {
+    await ensureAllMessagesLoaded();
     const md = buildReplayHandoutMarkdown(experiment.value);
     const safeName = experiment.value.title.replace(/[\\/:*?"<>|]/g, "_");
     const saved = await saveTextWithDialog({
@@ -1658,6 +1805,7 @@ async function exportReplayMd() {
 
 async function exportReplayPdf() {
   if (!experiment.value) return;
+  await ensureAllMessagesLoaded();
   window.dispatchEvent(new CustomEvent("terrarium:prepare-print", { detail: { mode: "replay" } }));
   await nextTick();
   window.print();
@@ -1714,7 +1862,7 @@ async function copyRawPrompt() {
     id="app-main-shell"
     class="relative h-dvh w-screen flex flex-col overflow-hidden text-[#1D1D1F]"
     :class="[
-      (isWindows || isMacOS) ? 'bg-transparent' : isMobileOS && isDesktopSidebar && desktopLeftSidebarOpen ? 'bg-[#F9F9FB]' : 'bg-white',
+      (isWindows || isMacOS || isHarmonyDesktop) ? 'bg-transparent' : isMobileOS && isDesktopSidebar && desktopLeftSidebarOpen ? 'bg-[#F9F9FB]' : 'bg-white',
       isMobileOS ? 'pl-[var(--safe-left,0px)]' : '',
     ]"
   >
@@ -1909,7 +2057,7 @@ async function copyRawPrompt() {
             <button
               type="button"
               @click="triggerHaptic('light'); mobileTab = 'stream'"
-              class="h-8 flex items-center justify-center gap-1 rounded-lg text-[12.5px] font-medium transition-all"
+              class="h-8 flex items-center justify-center gap-1 rounded-lg text-[12.5px] font-medium transition-colors"
               :class="mobileTab === 'stream' ? 'bg-white text-[#1D1D1F] shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-slate-600'"
             >
               <span>对话流</span>
@@ -1920,7 +2068,7 @@ async function copyRawPrompt() {
             <button
               type="button"
               @click="triggerHaptic('light'); mobileTab = 'board'"
-              class="relative h-8 flex items-center justify-center gap-1 rounded-lg text-[12.5px] font-medium transition-all"
+              class="relative h-8 flex items-center justify-center gap-1 rounded-lg text-[12.5px] font-medium transition-colors"
               :class="mobileTab === 'board' ? 'bg-white text-[#1D1D1F] shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-slate-600'"
             >
               <span>白板/备忘</span>
@@ -1938,7 +2086,7 @@ async function copyRawPrompt() {
             <button
               type="button"
               @click="triggerHaptic('light'); mobileTab = 'observer'"
-              class="h-8 flex items-center justify-center gap-1 rounded-lg text-[12.5px] font-medium transition-all"
+              class="h-8 flex items-center justify-center gap-1 rounded-lg text-[12.5px] font-medium transition-colors"
               :class="mobileTab === 'observer' ? 'bg-white text-[#1D1D1F] shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-slate-600'"
             >
               <span>局势分析</span>
@@ -2001,6 +2149,8 @@ async function copyRawPrompt() {
               ref="streamRef"
               :experiment-id="experiment?.id ?? null"
               :messages="displayMessages"
+              :total-message-count="experiment?.totalMessageCount"
+              :on-load-older="loadOlderMessagesFromDb"
               :streaming="displayStreaming"
               :config="experiment?.config ?? null"
               :compacted-summary="displayCompactedSummary"
@@ -2112,7 +2262,7 @@ async function copyRawPrompt() {
                   v-if="!(isWindows && titlebarLayoutMode === 'compact')"
                   type="button"
                   @click="triggerHaptic('light'); inspectorOpen = !inspectorOpen"
-                  class="shrink-0 relative w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-[#1D1D1F] hover:bg-black/[0.05] active:bg-black/[0.08] hover:scale-[1.06] active:scale-[0.95] transition-all duration-150 outline-none"
+                  class="shrink-0 relative w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-[#1D1D1F] hover:bg-black/[0.05] active:bg-black/[0.08] hover:scale-[1.06] active:scale-[0.95] transition-[color,background-color,transform] duration-150 outline-none"
                   title="展开/收起右侧边栏 (Ctrl+\)"
                 >
                   <PanelRight class="w-4 h-4 stroke-[1.75]" />
@@ -2181,6 +2331,8 @@ async function copyRawPrompt() {
             ref="streamRef"
             :experiment-id="experiment?.id ?? null"
             :messages="displayMessages"
+            :total-message-count="experiment?.totalMessageCount"
+            :on-load-older="loadOlderMessagesFromDb"
             :streaming="displayStreaming"
             :config="experiment?.config ?? null"
             :compacted-summary="displayCompactedSummary"

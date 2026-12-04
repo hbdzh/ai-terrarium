@@ -43,6 +43,9 @@ import {
 import {
   applyTagLocksToMechanics,
   getLockedMechanics,
+  getTagSpec,
+  mechanicsToPresetOverrides,
+  presetOverridesToMechanics,
   toggleExperimentTag,
 } from "../constants/experimentTags";
 import type {
@@ -154,7 +157,7 @@ const activeRulesCount = computed(
 );
 
 const activePresetObj = computed(
-  () => props.presets.find((p) => p.id === selectedPresetId.value) ?? props.presets[0]
+  () => props.presets.find((p) => p.id === selectedPresetId.value) ?? null
 );
 
 function getRoleAvatarSeed(ag: NodeConfig): number {
@@ -257,26 +260,15 @@ function addModalAgentAndEdit() {
 }
 
 function applyRecommendedConfig(rec?: PresetConfigOverrides | null) {
-  const next = applyTagLocksToMechanics(selectedTags.value, {
-    intuitiveFastReply: rec?.intuitiveFastReply ?? false,
-    allowPassTurn: rec?.allowPassTurn ?? false,
-    randomMoodDice: rec?.randomMoodDice ?? false,
-    enablePrivateNotes: rec?.enablePrivateNotes ?? false,
-    enableBoardTools: rec?.enableWhiteboard ?? true,
-    enableSmartSelector: rec?.smartTurnOrder ?? true,
-  });
+  const next = applyTagLocksToMechanics(
+    selectedTags.value,
+    presetOverridesToMechanics(rec)
+  );
   applyMechanicsSnapshot(next);
 }
 
 function buildRecommendedConfig(): PresetConfigOverrides {
-  return {
-    allowPassTurn: allowPassTurn.value,
-    randomMoodDice: randomMoodDice.value,
-    intuitiveFastReply: intuitiveFastReply.value,
-    enableWhiteboard: enableBoardTools.value,
-    enablePrivateNotes: enablePrivateNotes.value,
-    smartTurnOrder: enableSmartSelector.value,
-  };
+  return mechanicsToPresetOverrides(currentMechanicsSnapshot());
 }
 
 const ideaInput = ref("");
@@ -335,8 +327,8 @@ function getPresetAgents(p: PresetTemplate) {
     return p.agentPrompts;
   }
   return [
-    { label: p.nodeALabel || "角色 1", systemPrompt: p.nodeAPrompt || "" },
-    { label: p.nodeBLabel || "角色 2", systemPrompt: p.nodeBPrompt || "" },
+    { label: "角色 1", systemPrompt: "" },
+    { label: "角色 2", systemPrompt: "" },
   ];
 }
 
@@ -438,14 +430,44 @@ async function generateFromIdea() {
     customInitialBoard.value = res.initialBoard;
     customTimedClues.value = res.timedClues ?? [];
     timedCluesOpen.value = customTimedClues.value.length > 0;
-    applyRecommendedConfig({
+    applyMechanicsSnapshot({
+      intuitiveFastReply: false,
       allowPassTurn: false,
       randomMoodDice: false,
-      intuitiveFastReply: false,
-      enableWhiteboard: true,
       enablePrivateNotes: true,
-      smartTurnOrder: true,
+      enableBoardTools: true,
+      enableSmartSelector: true,
     });
+    for (const tagId of res.tags ?? []) {
+      if (getTagSpec(tagId)) {
+        handleToggleTag(tagId);
+      }
+    }
+    const afterTags = currentMechanicsSnapshot();
+    const rec = res.recommendedConfig;
+    applyRecommendedConfig({
+      allowPassTurn: rec?.allowPassTurn ?? afterTags.allowPassTurn,
+      randomMoodDice: rec?.randomMoodDice ?? afterTags.randomMoodDice,
+      intuitiveFastReply: rec?.intuitiveFastReply ?? afterTags.intuitiveFastReply,
+      enableWhiteboard: rec?.enableWhiteboard ?? afterTags.enableBoardTools,
+      enablePrivateNotes: rec?.enablePrivateNotes ?? afterTags.enablePrivateNotes,
+      smartTurnOrder: rec?.smartTurnOrder ?? afterTags.enableSmartSelector,
+    });
+    enableNarrativeArc.value =
+      res.enableNarrativeArc ?? customTimedClues.value.length > 0;
+    if (typeof res.targetTotalTurns === "number" && res.targetTotalTurns > 0) {
+      targetTotalTurns.value = Math.min(
+        500,
+        Math.max(5, Math.round(res.targetTotalTurns))
+      );
+    } else if (customTimedClues.value.length > 0) {
+      const maxTurn = Math.max(
+        ...customTimedClues.value.map((c) => c.triggerTurn || 12)
+      );
+      targetTotalTurns.value = Math.min(500, Math.max(24, maxTurn + 12));
+    } else {
+      targetTotalTurns.value = 30;
+    }
     const prof = defaultProfile();
     customAgents.value = res.agents.map((ag, idx) => {
       const existing = props.currentConfig?.agents[idx];
@@ -510,6 +532,23 @@ function handleDeletePresetItem(p: PresetTemplate) {
   }
 }
 
+function buildUpdatedPreset(
+  preset: PresetTemplate,
+  agents: Array<{ label: string; systemPrompt: string }>
+): PresetTemplate {
+  return {
+    ...preset,
+    globalSystemPrompt: customGlobalPrompt.value,
+    initialTopic: customInitialTopic.value.trim(),
+    tags: [...selectedTags.value],
+    agentPrompts: agents.map((a) => ({
+      label: a.label,
+      systemPrompt: a.systemPrompt,
+    })),
+    recommendedConfig: buildRecommendedConfig(),
+  };
+}
+
 function overwriteSelectedPreset() {
   const preset = props.presets.find((p) => p.id === selectedPresetId.value);
   if (!preset || preset.id === "free" || preset.id === "custom") return;
@@ -522,19 +561,7 @@ function overwriteSelectedPreset() {
     label: effectiveAgentLabel(a, idx),
     systemPrompt: a.systemPrompt,
   }));
-  const updatedPreset: PresetTemplate = {
-    ...preset,
-    globalSystemPrompt: customGlobalPrompt.value,
-    initialTopic: customInitialTopic.value.trim(),
-    tags: [...selectedTags.value],
-    agentPrompts: agents,
-    recommendedConfig: buildRecommendedConfig(),
-    nodeALabel: agents[0]?.label || "角色 1",
-    nodeAPrompt: agents[0]?.systemPrompt || "",
-    nodeBLabel: agents[1]?.label || "角色 2",
-    nodeBPrompt: agents[1]?.systemPrompt || "",
-  };
-  emit("savePreset", updatedPreset);
+  emit("savePreset", buildUpdatedPreset(preset, agents));
 }
 
 function handleCreate() {
@@ -544,7 +571,7 @@ function handleCreate() {
     return;
   }
   const preset =
-    props.presets.find((p) => p.id === selectedPresetId.value) ?? props.presets[0];
+    props.presets.find((p) => p.id === selectedPresetId.value) ?? null;
   const base: ExperimentConfig = props.currentConfig
     ? JSON.parse(JSON.stringify(props.currentConfig))
     : {
@@ -598,22 +625,7 @@ function handleCreate() {
   }));
 
   if (syncToPreset.value && preset && preset.id !== "free" && preset.id !== "custom") {
-    const updatedPreset: PresetTemplate = {
-      ...preset,
-      globalSystemPrompt: customGlobalPrompt.value,
-      initialTopic: customInitialTopic.value.trim(),
-      tags: [...selectedTags.value],
-      agentPrompts: base.agents.map((a) => ({
-        label: a.label,
-        systemPrompt: a.systemPrompt,
-      })),
-      recommendedConfig: buildRecommendedConfig(),
-      nodeALabel: base.agents[0]?.label || "角色 1",
-      nodeAPrompt: base.agents[0]?.systemPrompt || "",
-      nodeBLabel: base.agents[1]?.label || "角色 2",
-      nodeBPrompt: base.agents[1]?.systemPrompt || "",
-    };
-    emit("savePreset", updatedPreset);
+    emit("savePreset", buildUpdatedPreset(preset, base.agents));
   }
 
   const synced = syncConfigWithApiProfiles(base, props.apiProfiles);
@@ -792,7 +804,11 @@ function handleCreate() {
                     <Pencil class="w-4 h-4 text-[#B6B7BC] shrink-0" />
                   </div>
                   <p class="text-[12px] text-[#92949B] mt-1">
-                    {{ activePresetObj?.description || "自由设定情境与角色，观察对话如何自然展开。" }}
+                    {{
+                      selectedPresetId === "custom"
+                        ? "AI 生成剧本 · 已同步填充场景规则、角色与高级设定，可继续自由微调。"
+                        : (activePresetObj?.description || "自由设定情境与角色，观察对话如何自然展开。")
+                    }}
                   </p>
                 </div>
 
@@ -836,7 +852,7 @@ function handleCreate() {
                       v-for="(ag, idx) in customAgents"
                       :key="ag.id"
                       @click="openRoleEditor(idx)"
-                      class="group cursor-pointer rounded-[12px] border bg-white p-3.5 transition-all"
+                      class="group cursor-pointer rounded-[12px] border bg-white p-3.5 transition-[border-color,box-shadow]"
                       :class="
                         duplicateLabels.has(effectiveAgentLabel(ag, idx))
                           ? 'border-rose-400 ring-2 ring-rose-100'
@@ -1054,7 +1070,7 @@ function handleCreate() {
               <div v-else class="space-y-5">
                 <div>
                   <h1 class="text-[22px] font-semibold tracking-tight text-[#202222]">AI 剧本创作</h1>
-                  <p class="text-[12px] text-[#82848D] mt-1">输入一句话灵感，自动生成推演标题、场景规则、初始白板与多位性格鲜明的角色。</p>
+                  <p class="text-[12px] text-[#82848D] mt-1">输入灵感或完整角色背景，自动生成标题、标签、对话规则、角色与剧情进程。</p>
                 </div>
 
                 <div class="rounded-[13px] border border-[#E6E2EF] bg-gradient-to-br from-[#F8F7FC] to-[#FDFCFE] p-4 space-y-3">
@@ -1072,7 +1088,7 @@ function handleCreate() {
                     class="w-full resize-none bg-transparent text-[13.5px] text-[#202222] placeholder:text-[#A39DAA] leading-relaxed outline-none"
                   ></textarea>
                   <div class="flex items-center justify-between gap-3 pt-2 border-t border-[#ECE8F5]">
-                    <small class="text-[11px] text-[#9A95A4]">生成后将自动填充至「基础设定」供微调</small>
+                    <small class="text-[11px] text-[#9A95A4]">生成后将自动填充至「基础设定」与「高级设定」供微调</small>
                     <button
                       type="button"
                       @click="generateFromIdea"

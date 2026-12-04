@@ -41,6 +41,8 @@ import {
 import { fetchProviderModels, normalizeBaseUrl } from "../utils/modelCache";
 import {
   applyTagLocksToMechanics,
+  assignMechanicsToConfig,
+  extractMechanicsFromConfig,
   getLockedMechanics,
 } from "../constants/experimentTags";
 
@@ -454,20 +456,11 @@ const lockedMechanics = computed(() => getLockedMechanics(draft.value?.tags ?? [
 
 async function handleSave() {
   if (!draft.value) return;
-  const patchedMech = applyTagLocksToMechanics(draft.value.tags ?? [], {
-    intuitiveFastReply: Boolean(draft.value.intuitiveFastReply),
-    allowPassTurn: Boolean(draft.value.allowPassTurn),
-    randomMoodDice: Boolean(draft.value.randomMoodDice),
-    enablePrivateNotes: Boolean(draft.value.enablePrivateNotes),
-    enableBoardTools: draft.value.enableBoardTools ?? true,
-    enableSmartSelector: draft.value.enableSmartSelector ?? true,
-  });
-  draft.value.intuitiveFastReply = patchedMech.intuitiveFastReply;
-  draft.value.allowPassTurn = patchedMech.allowPassTurn;
-  draft.value.randomMoodDice = patchedMech.randomMoodDice;
-  draft.value.enablePrivateNotes = patchedMech.enablePrivateNotes;
-  draft.value.enableBoardTools = patchedMech.enableBoardTools;
-  draft.value.enableSmartSelector = patchedMech.enableSmartSelector;
+  const patchedMech = applyTagLocksToMechanics(
+    draft.value.tags ?? [],
+    extractMechanicsFromConfig(draft.value)
+  );
+  assignMechanicsToConfig(draft.value, patchedMech);
 
   const normalizedProfiles: ApiProfile[] = configuredProfilesList(profilesDraft.value).map((p) => ({
     id: p.id,
@@ -1133,7 +1126,7 @@ defineExpose({
                 :key="opt.id"
                 type="button"
                 @click="triggerHaptic('light'); setThemePreference(opt.id as ThemePreference)"
-                class="text-left rounded-[12px] border p-2.5 transition-all outline-none"
+                class="text-left rounded-[12px] border p-2.5 transition-colors outline-none"
                 :class="
                   themePreference === opt.id
                     ? 'border-[#007AFF] bg-[#EBF4FF]/50 ring-1 ring-[#007AFF]/30'
@@ -1183,7 +1176,7 @@ defineExpose({
                     :key="modeOpt.id"
                     type="button"
                     @click="triggerHaptic('light'); setTitlebarLayoutMode(modeOpt.id as TitlebarLayoutMode)"
-                    class="px-3 py-1 rounded-[7px] text-[12px] font-medium transition-all"
+                    class="px-3 py-1 rounded-[7px] text-[12px] font-medium transition-colors"
                     :class="
                       titlebarLayoutMode === modeOpt.id
                         ? 'bg-white text-[#25262A] shadow-2xs'

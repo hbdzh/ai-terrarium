@@ -9,6 +9,7 @@ mod pricing;
 mod sandbox_tools;
 mod sanitizer;
 mod snapshot;
+mod tag_specs;
 #[cfg(target_env = "ohos")]
 mod ohos_compat;
 #[cfg(target_os = "windows")]
@@ -26,8 +27,8 @@ use crate::engine::TerrariumEngine;
 use crate::local_api::LocalApiManager;
 use crate::models::{
     ActivePrivateRoom, BoardApprovalMode, CharacterCard, DiffLine, EngineState, ExperimentConfig,
-    ExperimentDetail, ExperimentSummary, InterventionInput, PresetTemplate, ScenarioPackage,
-    StreamEvent, UiPrefs,
+    ExperimentDetail, ExperimentSummary, ExperimentUsageBucket, InterventionInput, PresetTemplate,
+    ScenarioPackage, StreamEvent, TimelineMessage, UiPrefs,
 };
 use crate::observer::GeneratedScenario;
 use crate::pricing::{ModelPriceEntry, PricingCatalog};
@@ -103,7 +104,43 @@ async fn get_active_experiment(state: State<'_, AppState>) -> Result<ExperimentD
     let active_id = state.engine.active_experiment_id.read().await.clone();
     state
         .db
-        .get_experiment_detail(&active_id)
+        .get_experiment_detail_paged(&active_id, 60)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_experiment_full(
+    state: State<'_, AppState>,
+    experiment_id: String,
+) -> Result<ExperimentDetail, String> {
+    state
+        .db
+        .get_experiment_detail(&experiment_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn load_older_messages(
+    state: State<'_, AppState>,
+    experiment_id: String,
+    before_seq: Option<i64>,
+    limit: Option<usize>,
+    min_turn: Option<u32>,
+) -> Result<Vec<TimelineMessage>, String> {
+    state
+        .db
+        .load_older_messages(&experiment_id, before_seq, limit.unwrap_or(60), min_turn)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_experiment_usage_buckets(
+    state: State<'_, AppState>,
+    experiment_id: String,
+) -> Result<Vec<ExperimentUsageBucket>, String> {
+    state
+        .db
+        .get_experiment_usage_buckets(&experiment_id)
         .map_err(|e| e.to_string())
 }
 
@@ -129,7 +166,7 @@ async fn switch_experiment(
 ) -> Result<ExperimentDetail, String> {
     let detail = state
         .db
-        .get_experiment_detail(&experiment_id)
+        .get_experiment_detail_paged(&experiment_id, 60)
         .map_err(|e| e.to_string())?;
     state.engine.switch_experiment(experiment_id).await;
     Ok(detail)
@@ -1322,7 +1359,7 @@ pub fn run() {
             if let Some(win) = app.get_webview_window("main") {
                 win_chrome::setup_windows_chrome(&win, &initial_theme);
             }
-            // On macOS, apply flat matte UnderWindowBackground vibrancy (avoids macOS 26 Liquid Glass glossy rim on Effect::Sidebar)
+            // On macOS, apply flat matte Popover vibrancy with Active state so frosted translucency stays visible without macOS 26 Liquid Glass glossy rim on Effect::Sidebar
             #[cfg(target_os = "macos")]
             if let Some(win) = app.get_webview_window("main") {
                 use tauri::window::{Effect, EffectState, EffectsBuilder};
@@ -1334,8 +1371,8 @@ pub fn run() {
                 let _ = win.set_theme(t);
                 let _ = win.set_effects(
                     EffectsBuilder::new()
-                        .effect(Effect::UnderWindowBackground)
-                        .state(EffectState::FollowsWindowActiveState)
+                        .effect(Effect::Popover)
+                        .state(EffectState::Active)
                         .build(),
                 );
             }
@@ -1377,6 +1414,9 @@ pub fn run() {
             register_stream_channel,
             list_experiments,
             get_active_experiment,
+            get_experiment_full,
+            load_older_messages,
+            get_experiment_usage_buckets,
             create_experiment,
             switch_experiment,
             update_experiment,

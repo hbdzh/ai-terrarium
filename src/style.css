@@ -90,8 +90,23 @@ html.ime-open {
   html.win-acrylic #app,
   html.mac-vibrancy,
   html.mac-vibrancy body,
-  html.mac-vibrancy #app {
+  html.mac-vibrancy #app,
+  html.ohos-vibrancy,
+  html.ohos-vibrancy body,
+  html.ohos-vibrancy #app,
+  html.ohos-vibrancy #app-main-shell {
     background: transparent !important;
+  }
+
+  html.ohos-vibrancy [data-left-sidebar] {
+    background-color: transparent !important;
+    border-right: 1px solid rgba(0, 0, 0, 0.06);
+  }
+  html.dark.ohos-vibrancy [data-left-sidebar] {
+    border-right-color: rgba(255, 255, 255, 0.08);
+  }
+  html.ohos-vibrancy [data-sidebar-fade] {
+    display: none !important;
   }
 
   button,
@@ -332,6 +347,30 @@ html.mobile-os [data-vaul-overlay],
 html.mobile-os [class*="backdrop-blur"] {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
+}
+
+/* Mobile / Tablet (Android & HarmonyOS Phone/Tablet): keep floating panels & banners strictly opaque (zero translucency) */
+html.mobile-os .bg-white\/95,
+html.mobile-os .bg-white\/90 {
+  background-color: #ffffff !important;
+}
+html.dark.mobile-os .bg-white\/95,
+html.dark.mobile-os .bg-white\/90 {
+  background-color: #1e1e23 !important;
+}
+html.mobile-os .bg-\[\#1D1D1F\]\/95,
+html.mobile-os .bg-\[\#1D1D1F\]\/90 {
+  background-color: #1d1d1f !important;
+}
+html.dark.mobile-os .bg-\[\#1D1D1F\]\/95,
+html.dark.mobile-os .bg-\[\#1D1D1F\]\/90 {
+  background-color: #27272d !important;
+}
+html.mobile-os .bg-amber-50\/95 {
+  background-color: #fffbeb !important;
+}
+html.dark.mobile-os .bg-amber-50\/95 {
+  background-color: #2a2212 !important;
 }
 
 html.mobile-os .sheet-content-left,

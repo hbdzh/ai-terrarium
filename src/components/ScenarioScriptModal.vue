@@ -34,9 +34,10 @@ import ExperimentTagsPicker from "./ExperimentTagsPicker.vue";
 import RoleSvgAvatar from "./ui/RoleSvgAvatar.vue";
 import {
   applyTagLocksToMechanics,
+  assignMechanicsToConfig,
+  extractMechanicsFromConfig,
   toggleExperimentTag,
 } from "../constants/experimentTags";
-import type { MechanicKey } from "../constants/mechanicDescriptions";
 
 const props = defineProps<{
   open: boolean;
@@ -260,10 +261,6 @@ function confirmSaveAsPreset() {
       systemPrompt: a.systemPrompt,
     })),
     isBuiltin: false,
-    nodeALabel: currentAgents[0]?.label || "角色 1",
-    nodeAPrompt: currentAgents[0]?.systemPrompt || "",
-    nodeBLabel: currentAgents[1]?.label || "角色 2",
-    nodeBPrompt: currentAgents[1]?.systemPrompt || "",
   };
   emit("savePreset", preset);
   saveAsPresetOpen.value = false;
@@ -285,22 +282,13 @@ function removeAgent(idx: number) {
 
 function handleToggleTag(tagId: string) {
   if (!draft.value) return;
-  const currentMech: Record<MechanicKey, boolean> = {
-    intuitiveFastReply: Boolean(draft.value.intuitiveFastReply),
-    allowPassTurn: Boolean(draft.value.allowPassTurn),
-    randomMoodDice: Boolean(draft.value.randomMoodDice),
-    enablePrivateNotes: Boolean(draft.value.enablePrivateNotes),
-    enableBoardTools: draft.value.enableBoardTools ?? true,
-    enableSmartSelector: draft.value.enableSmartSelector ?? true,
-  };
-  const res = toggleExperimentTag(draft.value.tags ?? [], tagId, currentMech);
+  const res = toggleExperimentTag(
+    draft.value.tags ?? [],
+    tagId,
+    extractMechanicsFromConfig(draft.value)
+  );
   draft.value.tags = res.tags;
-  draft.value.intuitiveFastReply = res.mechanics.intuitiveFastReply;
-  draft.value.allowPassTurn = res.mechanics.allowPassTurn;
-  draft.value.randomMoodDice = res.mechanics.randomMoodDice;
-  draft.value.enablePrivateNotes = res.mechanics.enablePrivateNotes;
-  draft.value.enableBoardTools = res.mechanics.enableBoardTools;
-  draft.value.enableSmartSelector = res.mechanics.enableSmartSelector;
+  assignMechanicsToConfig(draft.value, res.mechanics);
 }
 
 function handleClearTags() {
@@ -310,20 +298,11 @@ function handleClearTags() {
 
 function handleSave() {
   if (!draft.value) return;
-  const patchedMech = applyTagLocksToMechanics(draft.value.tags ?? [], {
-    intuitiveFastReply: Boolean(draft.value.intuitiveFastReply),
-    allowPassTurn: Boolean(draft.value.allowPassTurn),
-    randomMoodDice: Boolean(draft.value.randomMoodDice),
-    enablePrivateNotes: Boolean(draft.value.enablePrivateNotes),
-    enableBoardTools: draft.value.enableBoardTools ?? true,
-    enableSmartSelector: draft.value.enableSmartSelector ?? true,
-  });
-  draft.value.intuitiveFastReply = patchedMech.intuitiveFastReply;
-  draft.value.allowPassTurn = patchedMech.allowPassTurn;
-  draft.value.randomMoodDice = patchedMech.randomMoodDice;
-  draft.value.enablePrivateNotes = patchedMech.enablePrivateNotes;
-  draft.value.enableBoardTools = patchedMech.enableBoardTools;
-  draft.value.enableSmartSelector = patchedMech.enableSmartSelector;
+  const patchedMech = applyTagLocksToMechanics(
+    draft.value.tags ?? [],
+    extractMechanicsFromConfig(draft.value)
+  );
+  assignMechanicsToConfig(draft.value, patchedMech);
   const dup = findDuplicateAgentLabel(draft.value.agents);
   if (dup) {
     confirmDiscardOpen.value = false;
@@ -517,7 +496,7 @@ defineExpose({
                   v-for="(ag, idx) in draft.agents"
                   :key="ag.id"
                   @click="openRoleEditor(idx)"
-                  class="group cursor-pointer rounded-[12px] border bg-white p-3.5 transition-all"
+                  class="group cursor-pointer rounded-[12px] border bg-white p-3.5 transition-[border-color,box-shadow]"
                   :class="
                     duplicateLabels.has(effectiveAgentLabel(ag, idx))
                       ? 'border-rose-400 ring-2 ring-rose-100'

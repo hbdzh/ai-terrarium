@@ -4,6 +4,8 @@ import nativeLib from 'libai_terrarium_lib.so';
 @Entry
 @Component
 struct Index {
+  @StorageProp('isHarmonyDesktop') isDesktop: boolean = false;
+
   onBackPress(): boolean {
     try {
       return nativeLib.onOhosBackPress();
@@ -18,7 +20,11 @@ struct Index {
         DefaultXComponent()
       }
       .width('100%')
+      .height('100%')
+      .backgroundBlurStyle(this.isDesktop ? BlurStyle.Regular : BlurStyle.NONE)
     }
+    .width('100%')
     .height('100%')
+    .backgroundColor(this.isDesktop ? Color.Transparent : Color.White)
   }
 }

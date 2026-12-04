@@ -92,7 +92,7 @@ function closeWindow() {
       <button
         type="button"
         @click="emit('toggleSidebar')"
-        class="w-7 h-7 flex items-center justify-center rounded-lg transition-all duration-150 hover:scale-[1.06] active:scale-[0.95] outline-none"
+        class="w-7 h-7 flex items-center justify-center rounded-lg transition-[color,background-color,transform] duration-150 hover:scale-[1.06] active:scale-[0.95] outline-none"
         :class="
           sidebarOpen
             ? 'text-[#1D1D1F] hover:bg-black/[0.06]'
@@ -105,7 +105,7 @@ function closeWindow() {
       <button
         type="button"
         @click="emit('openNewExperiment')"
-        class="w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-[#1D1D1F] hover:bg-black/[0.06] hover:scale-[1.06] active:scale-[0.95] transition-all duration-150 outline-none"
+        class="w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-[#1D1D1F] hover:bg-black/[0.06] hover:scale-[1.06] active:scale-[0.95] transition-[color,background-color,transform] duration-150 outline-none"
         title="新建推演 (Ctrl+N)"
       >
         <SquarePen class="w-[15px] h-[15px] stroke-[1.75]" />

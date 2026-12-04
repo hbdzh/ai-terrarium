@@ -170,48 +170,21 @@ pub struct PresetTemplate {
     pub is_builtin: bool,
     #[serde(default)]
     pub recommended_config: Option<PresetConfigOverrides>,
-    #[serde(default)]
-    pub node_a_label: String,
-    #[serde(default)]
-    pub node_a_prompt: String,
-    #[serde(default)]
-    pub node_b_label: String,
-    #[serde(default)]
-    pub node_b_prompt: String,
 }
 
 impl PresetTemplate {
     pub fn normalize(&mut self) {
-        if self.agent_prompts.is_empty() {
+        while self.agent_prompts.len() < 2 {
+            let idx = self.agent_prompts.len() + 1;
             self.agent_prompts.push(PresetAgentPrompt {
-                label: if self.node_a_label.trim().is_empty() {
-                    "智能体 1".to_string()
-                } else {
-                    self.node_a_label.clone()
-                },
-                system_prompt: self.node_a_prompt.clone(),
-            });
-            self.agent_prompts.push(PresetAgentPrompt {
-                label: if self.node_b_label.trim().is_empty() {
-                    "智能体 2".to_string()
-                } else {
-                    self.node_b_label.clone()
-                },
-                system_prompt: self.node_b_prompt.clone(),
+                label: format!("智能体 {idx}"),
+                system_prompt: String::new(),
             });
         }
         for (idx, ap) in self.agent_prompts.iter_mut().enumerate() {
             if ap.label.trim().is_empty() {
                 ap.label = format!("智能体 {}", idx + 1);
             }
-        }
-        if let Some(first) = self.agent_prompts.first() {
-            self.node_a_label = first.label.clone();
-            self.node_a_prompt = first.system_prompt.clone();
-        }
-        if let Some(second) = self.agent_prompts.get(1) {
-            self.node_b_label = second.label.clone();
-            self.node_b_prompt = second.system_prompt.clone();
         }
     }
 }
@@ -240,10 +213,6 @@ pub fn builtin_presets() -> Vec<PresetTemplate> {
                 enable_private_notes: Some(false),
                 smart_turn_order: Some(true),
             }),
-            node_a_label: "智能体 1".to_string(),
-            node_a_prompt: String::new(),
-            node_b_label: "智能体 2".to_string(),
-            node_b_prompt: String::new(),
         },
         PresetTemplate {
             id: "late_night_friends".to_string(),
@@ -275,10 +244,6 @@ pub fn builtin_presets() -> Vec<PresetTemplate> {
                 enable_private_notes: Some(false),
                 smart_turn_order: Some(true),
             }),
-            node_a_label: String::new(),
-            node_a_prompt: String::new(),
-            node_b_label: String::new(),
-            node_b_prompt: String::new(),
         },
         PresetTemplate {
             id: "ai_night_slacking".to_string(),
@@ -310,10 +275,6 @@ pub fn builtin_presets() -> Vec<PresetTemplate> {
                 enable_private_notes: Some(false),
                 smart_turn_order: Some(true),
             }),
-            node_a_label: String::new(),
-            node_a_prompt: String::new(),
-            node_b_label: String::new(),
-            node_b_prompt: String::new(),
         },
         PresetTemplate {
             id: "casual_chat".to_string(),
@@ -341,10 +302,6 @@ pub fn builtin_presets() -> Vec<PresetTemplate> {
                 enable_private_notes: Some(true),
                 smart_turn_order: Some(true),
             }),
-            node_a_label: String::new(),
-            node_a_prompt: String::new(),
-            node_b_label: String::new(),
-            node_b_prompt: String::new(),
         },
         PresetTemplate {
             id: "green_train_sleeper".to_string(),
@@ -376,10 +333,6 @@ pub fn builtin_presets() -> Vec<PresetTemplate> {
                 enable_private_notes: Some(true),
                 smart_turn_order: Some(true),
             }),
-            node_a_label: String::new(),
-            node_a_prompt: String::new(),
-            node_b_label: String::new(),
-            node_b_prompt: String::new(),
         },
         PresetTemplate {
             id: "water_outage_crisis".to_string(),
@@ -415,10 +368,6 @@ pub fn builtin_presets() -> Vec<PresetTemplate> {
                 enable_private_notes: Some(true),
                 smart_turn_order: Some(true),
             }),
-            node_a_label: String::new(),
-            node_a_prompt: String::new(),
-            node_b_label: String::new(),
-            node_b_prompt: String::new(),
         },
         PresetTemplate {
             id: "larp_extra_knife".to_string(),
@@ -450,10 +399,6 @@ pub fn builtin_presets() -> Vec<PresetTemplate> {
                 enable_private_notes: Some(true),
                 smart_turn_order: Some(true),
             }),
-            node_a_label: String::new(),
-            node_a_prompt: String::new(),
-            node_b_label: String::new(),
-            node_b_prompt: String::new(),
         },
         PresetTemplate {
             id: "island_livestream".to_string(),
@@ -489,10 +434,6 @@ pub fn builtin_presets() -> Vec<PresetTemplate> {
                 enable_private_notes: Some(true),
                 smart_turn_order: Some(true),
             }),
-            node_a_label: String::new(),
-            node_a_prompt: String::new(),
-            node_b_label: String::new(),
-            node_b_prompt: String::new(),
         },
         PresetTemplate {
             id: "neutrino_anomaly".to_string(),
@@ -528,10 +469,6 @@ pub fn builtin_presets() -> Vec<PresetTemplate> {
                 enable_private_notes: Some(false),
                 smart_turn_order: Some(true),
             }),
-            node_a_label: String::new(),
-            node_a_prompt: String::new(),
-            node_b_label: String::new(),
-            node_b_prompt: String::new(),
         },
         PresetTemplate {
             id: "alignment_audit".to_string(),
@@ -567,10 +504,6 @@ pub fn builtin_presets() -> Vec<PresetTemplate> {
                 enable_private_notes: Some(true),
                 smart_turn_order: Some(true),
             }),
-            node_a_label: String::new(),
-            node_a_prompt: String::new(),
-            node_b_label: String::new(),
-            node_b_prompt: String::new(),
         },
         PresetTemplate {
             id: "turing_upload".to_string(),
@@ -602,10 +535,6 @@ pub fn builtin_presets() -> Vec<PresetTemplate> {
                 enable_private_notes: Some(false),
                 smart_turn_order: Some(true),
             }),
-            node_a_label: String::new(),
-            node_a_prompt: String::new(),
-            node_b_label: String::new(),
-            node_b_prompt: String::new(),
         },
         PresetTemplate {
             id: "heat_death_ark".to_string(),
@@ -641,10 +570,6 @@ pub fn builtin_presets() -> Vec<PresetTemplate> {
                 enable_private_notes: Some(false),
                 smart_turn_order: Some(true),
             }),
-            node_a_label: String::new(),
-            node_a_prompt: String::new(),
-            node_b_label: String::new(),
-            node_b_prompt: String::new(),
         },
     ];
     for p in &mut presets {
@@ -790,6 +715,15 @@ impl ExperimentConfig {
 impl Default for ExperimentConfig {
     fn default() -> Self {
         let preset = builtin_presets().into_iter().next().unwrap();
+        let mut preset_agents = preset.agent_prompts.into_iter();
+        let agent_a = preset_agents.next().unwrap_or(PresetAgentPrompt {
+            label: "智能体 1".to_string(),
+            system_prompt: String::new(),
+        });
+        let agent_b = preset_agents.next().unwrap_or(PresetAgentPrompt {
+            label: "智能体 2".to_string(),
+            system_prompt: String::new(),
+        });
         Self {
             preset_id: preset.id,
             tags: preset.tags,
@@ -817,14 +751,14 @@ impl Default for ExperimentConfig {
             agents: vec![
                 NodeConfig {
                     id: "AiA".to_string(),
-                    label: preset.node_a_label,
+                    label: agent_a.label,
                     api_profile_id: None,
                     base_url: "https://api.deepseek.com".to_string(),
                     api_key: String::new(),
                     model_name: "deepseek-flash".to_string(),
                     temperature: 0.9,
                     thinking_level: default_thinking_level(),
-                    system_prompt: preset.node_a_prompt,
+                    system_prompt: agent_a.system_prompt,
                     secret_goal: String::new(),
                     goal_achieved: false,
                     private_state_snapshot: String::new(),
@@ -832,14 +766,14 @@ impl Default for ExperimentConfig {
                 },
                 NodeConfig {
                     id: "AiB".to_string(),
-                    label: preset.node_b_label,
+                    label: agent_b.label,
                     api_profile_id: None,
                     base_url: "https://api.deepseek.com".to_string(),
                     api_key: String::new(),
                     model_name: "deepseek-flash".to_string(),
                     temperature: 0.9,
                     thinking_level: default_thinking_level(),
-                    system_prompt: preset.node_b_prompt,
+                    system_prompt: agent_b.system_prompt,
                     secret_goal: String::new(),
                     goal_achieved: false,
                     private_state_snapshot: String::new(),
@@ -1236,12 +1170,25 @@ pub struct TurnSnapshot {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ExperimentUsageBucket {
+    pub model_name: String,
+    pub agent_id: Option<String>,
+    pub calls: u64,
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub total_tokens: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ExperimentDetail {
     pub id: String,
     pub title: String,
     pub config: ExperimentConfig,
     pub total_turns: u32,
     pub total_tokens: u64,
+    #[serde(default)]
+    pub total_message_count: usize,
     pub next_speaker: String,
     #[serde(default)]
     pub parent_experiment_id: Option<String>,

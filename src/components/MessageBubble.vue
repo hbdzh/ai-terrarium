@@ -2,14 +2,6 @@
 import { computed, onUnmounted, ref, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import {
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuPortal,
-  DropdownMenuRoot,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "reka-ui";
-import {
   ChevronRight,
   GitBranch,
   Pencil,
@@ -50,10 +42,20 @@ const props = defineProps<{
   isTouchOrNarrow?: boolean;
 }>();
 
+export interface BubbleMenuRequest {
+  anchorRect: DOMRect;
+  messageId?: string;
+  turnNumber: number;
+  content: string;
+  canBranch: boolean;
+  onStartEdit: () => void;
+}
+
 const emit = defineEmits<{
   fork: [payload: { turnNumber: number; messageId?: string | null }];
   editAndReplay: [payload: { messageId: string; turnNumber: number; content: string }];
   inspectPrompt: [messageId: string];
+  openMenu: [payload: BubbleMenuRequest];
 }>();
 
 const reasoningOpen = ref(false);
@@ -175,6 +177,19 @@ function startEdit() {
   editing.value = true;
 }
 
+function handleOpenActionMenu(ev: MouseEvent) {
+  const el = ev.currentTarget as HTMLElement | null;
+  if (!el) return;
+  emit("openMenu", {
+    anchorRect: el.getBoundingClientRect(),
+    messageId: props.messageId,
+    turnNumber: props.turnNumber,
+    content: props.content,
+    canBranch: Boolean(props.canBranch),
+    onStartEdit: startEdit,
+  });
+}
+
 function cancelEdit() {
   editing.value = false;
   draftContent.value = "";
@@ -258,59 +273,16 @@ function submitEditReplay() {
         </template>
         <span class="ml-auto text-[11px] font-mono text-slate-300 md:text-slate-400/75 tabular-nums shrink-0">#{{ turnNumber }}</span>
 
-        <!-- Touch / Narrow Screen Compact Action Menu -->
-        <DropdownMenuRoot v-if="effectiveTouchOrNarrow && !isStreaming && !editing && (canBranch || messageId)">
-          <DropdownMenuTrigger as-child>
-            <button
-              type="button"
-              class="ml-0.5 w-8 h-8 -my-1.5 -mr-1.5 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-700 hover:bg-black/[0.05] active:scale-95 transition shrink-0"
-              aria-label="更多操作"
-            >
-              <MoreHorizontal class="w-4 h-4" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuPortal>
-            <DropdownMenuContent
-              align="end"
-              :side-offset="4"
-              class="z-50 min-w-[180px] rounded-2xl bg-white/95 backdrop-blur-2xl border border-black/[0.08] shadow-[0_12px_36px_rgba(0,0,0,0.16)] p-1.5 text-[13px] text-slate-700 outline-none"
-            >
-              <DropdownMenuItem
-                v-if="content"
-                @select="copyContent"
-                class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl cursor-pointer outline-none hover:bg-black/[0.05]"
-              >
-                <Copy class="w-4 h-4" />
-                <span>复制内容</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                v-if="messageId"
-                @select="emit('inspectPrompt', messageId)"
-                class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl cursor-pointer outline-none hover:bg-indigo-50 hover:text-indigo-700 focus:bg-indigo-50 focus:text-indigo-700"
-              >
-                <Code2 class="w-4 h-4" />
-                <span>查看完整提示词</span>
-              </DropdownMenuItem>
-              <template v-if="canBranch">
-                <DropdownMenuSeparator v-if="messageId" class="my-1 h-px bg-black/[0.06]" />
-                <DropdownMenuItem
-                  @select="emit('fork', { turnNumber, messageId: messageId ?? null })"
-                  class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl cursor-pointer outline-none hover:bg-blue-50 hover:text-[#007AFF] focus:bg-blue-50 focus:text-[#007AFF]"
-                >
-                  <GitBranch class="w-4 h-4" />
-                  <span>从此处分叉世界线</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  @select="startEdit"
-                  class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl cursor-pointer outline-none hover:bg-amber-50 hover:text-amber-700 focus:bg-amber-50 focus:text-amber-700"
-                >
-                  <Pencil class="w-4 h-4" />
-                  <span>改写重演</span>
-                </DropdownMenuItem>
-              </template>
-            </DropdownMenuContent>
-          </DropdownMenuPortal>
-        </DropdownMenuRoot>
+        <!-- Touch / Narrow Screen Compact Action Trigger (shared menu in ThoughtStream) -->
+        <button
+          v-if="effectiveTouchOrNarrow && !isStreaming && !editing && (canBranch || messageId || content)"
+          type="button"
+          @click.stop="handleOpenActionMenu($event)"
+          class="ml-0.5 w-8 h-8 -my-1.5 -mr-1.5 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-700 hover:bg-black/[0.05] active:scale-95 transition-colors shrink-0"
+          aria-label="更多操作"
+        >
+          <MoreHorizontal class="w-4 h-4" />
+        </button>
       </div>
 
       <!-- Message Content Column (Aligned neatly under speaker name on Desktop: md:pl-8) -->

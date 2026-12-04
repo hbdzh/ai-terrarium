@@ -509,7 +509,7 @@ const headerHorizontalPadding = computed(() => {
           v-if="!hideInspectorToggle"
           type="button"
           @click="triggerHaptic('light'); emit('toggleInspector')"
-          class="relative flex items-center justify-center rounded-lg hover:scale-[1.06] active:scale-[0.95] transition-all duration-150 outline-none"
+          class="relative flex items-center justify-center rounded-lg hover:scale-[1.06] active:scale-[0.95] transition-[color,background-color,transform] duration-150 outline-none"
           :class="[
             inTitlebar ? 'w-7 h-7' : 'w-8 h-8',
             inspectorOpen

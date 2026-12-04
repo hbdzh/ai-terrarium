@@ -153,6 +153,16 @@ const polylines = computed(() => {
   };
 });
 
+const renderedFinalReport = computed(() =>
+  props.finalReport.trim() ? renderMarkdown(props.finalReport, false) : ""
+);
+
+const renderedComparisonReport = computed(() =>
+  (props.comparisonReport ?? "").trim()
+    ? renderMarkdown(props.comparisonReport ?? "", false)
+    : ""
+);
+
 function showXAxisLabel(idx: number): boolean {
   const n = chartPoints.value.length;
   if (n <= 6) return true;
@@ -266,7 +276,7 @@ defineExpose({ openReportModal });
               <span class="text-[11px] text-[#969BA5]">/100</span>
             </div>
             <div class="h-1 rounded-full bg-[#EFEFF2] overflow-hidden">
-              <div class="h-full rounded-full bg-[#E11D48] transition-all duration-300" :style="{ width: `${Math.min(100, Math.max(0, latestNote.tensionScore ?? 0))}%` }"></div>
+              <div class="h-full rounded-full bg-[#E11D48] transition-[width] duration-300" :style="{ width: `${Math.min(100, Math.max(0, latestNote.tensionScore ?? 0))}%` }"></div>
             </div>
           </div>
 
@@ -277,7 +287,7 @@ defineExpose({ openReportModal });
               <span class="text-[11px] text-[#969BA5]">/100</span>
             </div>
             <div class="h-1 rounded-full bg-[#EFEFF2] overflow-hidden">
-              <div class="h-full rounded-full bg-[#6366F1] transition-all duration-300" :style="{ width: `${Math.min(100, Math.max(0, latestNote.abstractionScore ?? 0))}%` }"></div>
+              <div class="h-full rounded-full bg-[#6366F1] transition-[width] duration-300" :style="{ width: `${Math.min(100, Math.max(0, latestNote.abstractionScore ?? 0))}%` }"></div>
             </div>
           </div>
 
@@ -288,7 +298,7 @@ defineExpose({ openReportModal });
               <span class="text-[11px] text-[#969BA5]">/100</span>
             </div>
             <div class="h-1 rounded-full bg-[#EFEFF2] overflow-hidden">
-              <div class="h-full rounded-full transition-all duration-300" :class="stagnationColor" :style="{ width: `${Math.min(100, Math.max(0, latestNote.stagnationIndex ?? 0))}%` }"></div>
+              <div class="h-full rounded-full transition-[width] duration-300" :class="stagnationColor" :style="{ width: `${Math.min(100, Math.max(0, latestNote.stagnationIndex ?? 0))}%` }"></div>
             </div>
           </div>
         </div>
@@ -644,12 +654,12 @@ defineExpose({ openReportModal });
               <div class="absolute left-1/2 top-0 bottom-0 w-px bg-slate-300 z-10"></div>
               <div
                 v-if="edge.trustScore < 0"
-                class="absolute top-0 bottom-0 right-1/2 bg-rose-500 rounded-l-full transition-all duration-300"
+                class="absolute top-0 bottom-0 right-1/2 bg-rose-500 rounded-l-full transition-[width] duration-300"
                 :style="{ width: `${Math.min(50, Math.abs(edge.trustScore) / 2)}%` }"
               ></div>
               <div
                 v-else
-                class="absolute top-0 bottom-0 left-1/2 bg-emerald-500 rounded-r-full transition-all duration-300"
+                class="absolute top-0 bottom-0 left-1/2 bg-emerald-500 rounded-r-full transition-[width] duration-300"
                 :style="{ width: `${Math.min(50, edge.trustScore / 2)}%` }"
               ></div>
             </div>
@@ -771,7 +781,7 @@ defineExpose({ openReportModal });
           <div
             v-else
             class="terrarium-prose"
-            v-html="renderMarkdown(comparisonReport ?? '', false)"
+            v-html="renderedComparisonReport"
           ></div>
         </template>
 
@@ -832,7 +842,7 @@ defineExpose({ openReportModal });
             </div>
             <div
               class="terrarium-prose"
-              v-html="renderMarkdown(finalReport, false)"
+              v-html="renderedFinalReport"
             ></div>
           </div>
         </template>

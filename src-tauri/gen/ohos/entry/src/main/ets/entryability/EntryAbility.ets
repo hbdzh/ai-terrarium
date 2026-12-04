@@ -81,6 +81,11 @@ export default class EntryAbility extends RustAbility {
         const req = JSON.parse(payloadJson) as UiBridgeRequest;
         if (req.action === 'setStatusBar' && this.mainWin && !this.isDesktopDevice()) {
           const lightIcons = Boolean(req.lightIcons);
+          try {
+            this.mainWin.setWindowBackgroundColor(lightIcons ? '#FFFFFF' : '#141418');
+          } catch {
+            // Ignore if unsupported
+          }
           this.mainWin.setWindowSystemBarProperties({
             statusBarColor: '#00000000',
             statusBarContentColor: lightIcons ? '#1D1D1F' : '#F4F4F5',
@@ -140,10 +145,18 @@ export default class EntryAbility extends RustAbility {
         try {
           const srcFile = fileIo.openSync(req.tempPath!, fileIo.OpenMode.READ_ONLY);
           try {
-            const stat = fileIo.statSync(srcFile.fd);
-            const buf = new ArrayBuffer(stat.size);
-            fileIo.readSync(srcFile.fd, buf);
-            fileIo.writeSync(destFile.fd, buf);
+            const chunkSize = 65536;
+            const buf = new ArrayBuffer(chunkSize);
+            while (true) {
+              const readLen = fileIo.readSync(srcFile.fd, buf);
+              if (readLen <= 0) {
+                break;
+              }
+              fileIo.writeSync(
+                destFile.fd,
+                readLen === chunkSize ? buf : buf.slice(0, readLen)
+              );
+            }
           } finally {
             fileIo.closeSync(srcFile);
           }
@@ -171,11 +184,26 @@ export default class EntryAbility extends RustAbility {
         const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
         let text = '';
         try {
-          const stat = fileIo.statSync(file.fd);
-          const buf = new ArrayBuffer(stat.size);
-          fileIo.readSync(file.fd, buf);
+          const chunkSize = 65536;
+          const buf = new ArrayBuffer(chunkSize);
+          const chunks: Uint8Array[] = [];
+          let totalBytes = 0;
+          while (true) {
+            const readLen = fileIo.readSync(file.fd, buf);
+            if (readLen <= 0) {
+              break;
+            }
+            chunks.push(new Uint8Array(buf.slice(0, readLen)));
+            totalBytes += readLen;
+          }
+          const merged = new Uint8Array(totalBytes);
+          let offset = 0;
+          for (const chunk of chunks) {
+            merged.set(chunk, offset);
+            offset += chunk.byteLength;
+          }
           const decoder = util.TextDecoder.create('utf-8');
-          text = decoder.decodeToString(new Uint8Array(buf));
+          text = decoder.decodeToString(merged);
         } finally {
           fileIo.closeSync(file);
         }
@@ -209,7 +237,9 @@ export default class EntryAbility extends RustAbility {
   async onWindowStageCreate(windowStage: window.WindowStage): Promise<void> {
     const mainWin = windowStage.getMainWindowSync();
     this.mainWin = mainWin;
-    if (!this.isDesktopDevice()) {
+    const isDesktop = this.isDesktopDevice();
+    AppStorage.setOrCreate('isHarmonyDesktop', isDesktop);
+    if (!isDesktop) {
       await mainWin.setWindowLayoutFullScreen(true);
       this.pushWindowInsets(mainWin);
       mainWin.on('avoidAreaChange', () => {
@@ -224,7 +254,12 @@ export default class EntryAbility extends RustAbility {
     }
     await super.onWindowStageCreate(windowStage);
     await windowStage.loadContent('pages/Index');
-    if (!this.isDesktopDevice()) {
+    try {
+      mainWin.setWindowBackgroundColor(isDesktop ? '#00000000' : '#FFFFFF');
+    } catch {
+      // Ignore if unsupported
+    }
+    if (!isDesktop) {
       try {
         mainWin.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
       } catch {

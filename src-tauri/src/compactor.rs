@@ -204,10 +204,10 @@ struct NonStreamMsg {
 }
 
 /// 识别待折叠的早期消息区间，保留最近 6~8 轮原始对话细节不被压缩。
-pub fn split_compactable_messages<'a>(
-    timeline: &'a [TimelineMessage],
+pub fn split_compactable_messages(
+    timeline: &[TimelineMessage],
     compacted_until_seq: i64,
-) -> Option<(Vec<&'a TimelineMessage>, i64)> {
+) -> Option<(Vec<&TimelineMessage>, i64)> {
     let uncompacted: Vec<&TimelineMessage> = timeline
         .iter()
         .filter(|m| m.seq > compacted_until_seq)

@@ -26,30 +26,6 @@ pub fn is_visible_to_agent(
     }
 }
 
-pub fn build_tag_redlines(tags: &[String]) -> String {
-    let mut lines: Vec<&'static str> = Vec::new();
-    for raw in tags {
-        match raw.trim() {
-            "日常瞎侃" => lines.push("- 【日常瞎侃】微信群聊天感，允许自然跑题与生活化调侃，像真实熟人瞎聊。"),
-            "悬疑推理" => lines.push("- 【悬疑推理】信息差心理战，保留各自底牌、句句试探，严禁轻易摊牌或全盘托出。"),
-            "硬核科研" => lines.push("- 【硬核科研】紧扣核心命题层层推演，重逻辑与客观事实，严禁歪楼扯闲篇或互相审讯。"),
-            "哲学思辨" => lines.push("- 【哲学思辨】专注概念拆解与认识论交锋，用反例推进思辨纵深，拒绝廉价共识。"),
-            "科幻推演" => lines.push("- 【科幻推演】基于硬核设定的极端边界与演化后果推演，保持冷静克制、不廉价煽情。"),
-            "阵营博弈" => lines.push("- 【阵营博弈】多方利益冲突与联盟分化，允许欺瞒、拉拢与私密密谋。"),
-            "荒诞喜剧" => lines.push("- 【荒诞喜剧】一本正经地荒诞接梗，允许节奏跳跃与反差幽默，严禁自己笑场跳出设定。"),
-            "治愈夜话" => lines.push("- 【治愈夜话】深夜倾诉与温和陪伴，细腻克制、有烟火气，避免尖锐审讯或说教。"),
-            "严防跑题" => lines.push("- 【严防跑题】紧扣当前核心命题与现场线索推进，严禁偏离主线闲聊或引入无关琐事。"),
-            "自由发散" => lines.push("- 【自由发散】允许自然联想、跨话题跳跃与发散讨论，不必死板拘泥单一议题。"),
-            "坦诚AI身份" => lines.push("- 【坦诚AI身份（戒律豁免）】本局豁免“绝不承认自己是 AI”戒律，可坦然承认 AI/模型身份，像同行老友自然交流，但严禁客服腔。"),
-            "完全沉浸入戏" => lines.push("- 【完全沉浸入戏】严禁打破第四面墙，绝不承认自己是 AI、模型或正在参与测试。"),
-            "短句快节奏" => lines.push("- 【短句快节奏】每次发言严格控制在 70 字以内，直觉短句秒回，严禁长篇大论。"),
-            "深度长推演" => lines.push("- 【深度长推演】充分展开逻辑推理与细节推演，保留完整推理深度，拒绝敷衍短答。"),
-            _ => {}
-        }
-    }
-    lines.join("\n")
-}
-
 /// First-Person Perspective Flipper with Memory Compaction support for N agents.
 #[cfg(test)]
 pub fn build_flipped_messages(
@@ -202,7 +178,7 @@ pub fn build_flipped_messages_with_room(
     //   ④ 可用工具说明（白板 / 私密备忘工具声明）
     // =========================================================================
     let mut system_parts: Vec<String> = Vec::new();
-    let tag_redlines = build_tag_redlines(&config.tags);
+    let tag_redlines = crate::tag_specs::build_prompt_redlines(&config.tags);
     if !tag_redlines.is_empty() {
         system_parts.push(format!(
             "【本局实验定调红线（标签：{}）】\n{}",
@@ -543,6 +519,7 @@ pub fn build_flipped_messages_with_room(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::DEFAULT_CORE_ENGINE_PROMPT;
 
     fn sample_msg(
         seq: i64,
@@ -645,6 +622,7 @@ mod tests {
     #[test]
     fn test_multi_agent_three_or_more_speaker_labels() {
         let mut cfg = ExperimentConfig::default();
+        cfg.enable_board_tools = false;
         cfg.agents[0].label = "甲".to_string();
         cfg.agents[1].label = "乙".to_string();
         let mut c_node = cfg.agents[0].clone();
@@ -672,7 +650,8 @@ mod tests {
 
     #[test]
     fn test_memory_compaction_cutoff_and_summary_injection() {
-        let cfg = ExperimentConfig::default();
+        let mut cfg = ExperimentConfig::default();
+        cfg.enable_board_tools = false;
         let mut timeline = Vec::new();
         for i in 1..=24 {
             let aid = if i % 2 == 1 { "AiA" } else { "AiB" };
@@ -713,7 +692,8 @@ mod tests {
 
     #[test]
     fn test_free_mode_has_no_system_prompt_or_topic() {
-        let cfg = ExperimentConfig::default();
+        let mut cfg = ExperimentConfig::default();
+        cfg.enable_board_tools = false;
         assert_eq!(cfg.preset_id, "free");
         assert!(cfg.initial_topic.is_empty());
         assert!(cfg.global_system_prompt.is_empty());
@@ -1089,7 +1069,24 @@ mod tests {
         assert!(sys.contains("【硬核科研】"));
         assert!(sys.contains("【严防跑题】"));
         assert!(sys.contains("【坦诚AI身份（戒律豁免）】"));
-        assert!(!sys.contains("【系统底层演戏总纲】"));
+        assert!(sys.contains("【系统底层演戏总纲】"));
+
+        let legacy_payload = build_flipped_messages_with_room(
+            "AiA",
+            &cfg,
+            &[],
+            "",
+            0,
+            "",
+            "",
+            None,
+            &HashMap::new(),
+            "底层戒律：绝不承认自己是 AI。",
+            None,
+        );
+        let legacy_sys = legacy_payload.messages[0].content_str();
+        assert!(legacy_sys.contains("【坦诚AI身份（戒律豁免）】"));
+        assert!(!legacy_sys.contains("【系统底层演戏总纲】"));
     }
 
     #[test]

@@ -147,6 +147,7 @@ impl TerrariumEngine {
         self.blind_guess_mode.load(Ordering::SeqCst)
     }
 
+    #[cfg(target_env = "ohos")]
     pub fn subscribe_ws_json(&self) -> broadcast::Receiver<String> {
         self.ws_tx.subscribe()
     }

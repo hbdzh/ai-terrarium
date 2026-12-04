@@ -1,5 +1,6 @@
 import type {
   ExperimentConfig,
+  ExperimentUsageBucket,
   ModelPriceEntry,
   PricingCatalog,
   TimelineMessage,
@@ -160,8 +161,8 @@ export interface ExperimentUsageSummary {
   byAgent: AgentUsageSummary[];
 }
 
-export function aggregateExperimentUsage(
-  messages: TimelineMessage[],
+export function aggregateUsageFromBuckets(
+  buckets: ExperimentUsageBucket[],
   config: ExperimentConfig | null,
   catalog: PricingCatalog | null,
   displayCurrency: DisplayCurrency
@@ -194,15 +195,15 @@ export function aggregateExperimentUsage(
   let totalCompletionTokens = 0;
   let totalTokens = 0;
 
-  for (const m of messages) {
-    const hasTokens = m.totalTokens > 0 || m.promptTokens > 0 || m.completionTokens > 0;
-    const model = m.modelName?.trim() ?? "";
+  for (const b of buckets) {
+    const hasTokens = b.totalTokens > 0 || b.promptTokens > 0 || b.completionTokens > 0;
+    const model = b.modelName?.trim() ?? "";
     if (!hasTokens && !model) continue;
 
-    totalCalls += 1;
-    totalPromptTokens += m.promptTokens;
-    totalCompletionTokens += m.completionTokens;
-    totalTokens += m.totalTokens;
+    totalCalls += b.calls;
+    totalPromptTokens += b.promptTokens;
+    totalCompletionTokens += b.completionTokens;
+    totalTokens += b.totalTokens;
 
     const modelKey = model || "未知模型";
     const mEntry = modelMap.get(modelKey) ?? {
@@ -211,15 +212,15 @@ export function aggregateExperimentUsage(
       completionTokens: 0,
       totalTokens: 0,
     };
-    mEntry.calls += 1;
-    mEntry.promptTokens += m.promptTokens;
-    mEntry.completionTokens += m.completionTokens;
-    mEntry.totalTokens += m.totalTokens;
+    mEntry.calls += b.calls;
+    mEntry.promptTokens += b.promptTokens;
+    mEntry.completionTokens += b.completionTokens;
+    mEntry.totalTokens += b.totalTokens;
     modelMap.set(modelKey, mEntry);
 
-    const aid = m.agentId ?? "__system__";
-    const label = m.agentId
-      ? agentLabels.get(m.agentId) ?? m.agentId
+    const aid = b.agentId ?? "__system__";
+    const label = b.agentId
+      ? agentLabels.get(b.agentId) ?? b.agentId
       : "系统 / 旁白";
     const agentCompositeKey = `${aid}::${modelKey}`;
     const aEntry = agentMap.get(agentCompositeKey) ?? {
@@ -231,10 +232,10 @@ export function aggregateExperimentUsage(
       completionTokens: 0,
       totalTokens: 0,
     };
-    aEntry.calls += 1;
-    aEntry.promptTokens += m.promptTokens;
-    aEntry.completionTokens += m.completionTokens;
-    aEntry.totalTokens += m.totalTokens;
+    aEntry.calls += b.calls;
+    aEntry.promptTokens += b.promptTokens;
+    aEntry.completionTokens += b.completionTokens;
+    aEntry.totalTokens += b.totalTokens;
     agentMap.set(agentCompositeKey, aEntry);
   }
 
@@ -296,4 +297,21 @@ export function aggregateExperimentUsage(
     byModel,
     byAgent,
   };
+}
+
+export function aggregateExperimentUsage(
+  messages: TimelineMessage[],
+  config: ExperimentConfig | null,
+  catalog: PricingCatalog | null,
+  displayCurrency: DisplayCurrency
+): ExperimentUsageSummary {
+  const buckets: ExperimentUsageBucket[] = messages.map((m) => ({
+    modelName: m.modelName,
+    agentId: m.agentId,
+    calls: 1,
+    promptTokens: m.promptTokens,
+    completionTokens: m.completionTokens,
+    totalTokens: m.totalTokens,
+  }));
+  return aggregateUsageFromBuckets(buckets, config, catalog, displayCurrency);
 }

@@ -386,7 +386,7 @@ function roomMemberNames(memberIds: string[]): string {
               :key="idx"
               type="button"
               @click="injectCrisisCard(card)"
-              class="group text-left p-4 rounded-[14px] bg-white border border-black/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03),0_2px_8px_rgba(0,0,0,0.02)] hover:border-black/[0.14] hover:shadow-[0_4px_14px_rgba(0,0,0,0.06)] active:scale-[0.985] transition-all flex flex-col justify-between gap-4"
+              class="group text-left p-4 rounded-[14px] bg-white border border-black/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03),0_2px_8px_rgba(0,0,0,0.02)] hover:border-black/[0.14] hover:shadow-[0_4px_14px_rgba(0,0,0,0.06)] active:scale-[0.985] transition-[border-color,box-shadow,transform] flex flex-col justify-between gap-4"
             >
               <div class="space-y-2.5">
                 <div class="flex items-center justify-between gap-2">
