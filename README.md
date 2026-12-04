@@ -55,8 +55,8 @@
 | --- | --- | --- |
 | **macOS** (`Apple Silicon / arm64`) | [ai-terrarium-v0.4.0-macos-arm64.dmg](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.0/ai-terrarium-v0.4.0-macos-arm64.dmg) | 启用透明窗口与白色轻磨砂侧边栏；未经过 Apple Developer ID 公证，首次打开若受拦截请在「系统设置 → 隐私与安全性」中选择仍要打开 |
 | **HarmonyOS** (`arm64` · 手机 / 平板 / PC) | [ai-terrarium-v0.4.0-ohos-arm64.hap](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.0/ai-terrarium-v0.4.0-ohos-arm64.hap) | 手机/平板采用纯色不透明与系统安全区适配，PC (`2in1`) 开启透明磨砂背景；当前使用本地开发证书签名，安装受签名 Profile 设备限制或需自行重签名 |
-| **Windows** (`x64`) | [ai-terrarium-v0.2.0-windows-x64.exe](https://github.com/hbdzh/ai-terrarium/releases/download/v0.2.0/ai-terrarium-v0.2.0-windows-x64.exe) *(v0.2.0)* | 支持 Windows 11 Mica 材质与无边框 Snap 布局标题栏；`v0.4.0` 可由源码构建，未代码签名 |
-| **Android** (`arm64`) | [ai-terrarium-v0.2.0-android-arm64.apk](https://github.com/hbdzh/ai-terrarium/releases/download/v0.2.0/ai-terrarium-v0.2.0-android-arm64.apk) *(v0.2.0)* | 支持手机、折叠屏与平板横屏双栏响应式布局；`v0.4.0` 可由源码构建，当前为调试签名 |
+| **Windows** (`x64`) | [ai-terrarium-v0.4.0-windows-x64.exe](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.0/ai-terrarium-v0.4.0-windows-x64.exe) | 支持 Windows 11 Mica 材质与无边框 Snap 布局标题栏；未进行代码签名（首次运行可能触发 SmartScreen 提示） |
+| **Android** (`arm64`) | [ai-terrarium-v0.4.0-android-arm64.apk](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.0/ai-terrarium-v0.4.0-android-arm64.apk) | 支持手机、折叠屏与平板横屏双栏响应式布局；当前为调试签名 |
 
 <a id="从源码构建"></a>
 

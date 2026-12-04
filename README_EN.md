@@ -55,8 +55,8 @@ Latest release: **[v0.4.0](https://github.com/hbdzh/ai-terrarium/releases/tag/v0
 | --- | --- | --- |
 | **macOS** (`Apple Silicon / arm64`) | [ai-terrarium-v0.4.0-macos-arm64.dmg](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.0/ai-terrarium-v0.4.0-macos-arm64.dmg) | Transparent window with a subtle white-frosted sidebar; not notarized with Developer ID (use *System Settings → Privacy &amp; Security* if prompted on first launch) |
 | **HarmonyOS** (`arm64` · Phone / Tablet / PC) | [ai-terrarium-v0.4.0-ohos-arm64.hap](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.0/ai-terrarium-v0.4.0-ohos-arm64.hap) | Solid opaque surfaces with safe-area insets on Phone/Tablet, translucent blur backdrop on HarmonyOS PC (`2in1`); signed with local debug profile (device-restricted or requires re-signing) |
-| **Windows** (`x64`) | [ai-terrarium-v0.2.0-windows-x64.exe](https://github.com/hbdzh/ai-terrarium/releases/download/v0.2.0/ai-terrarium-v0.2.0-windows-x64.exe) *(v0.2.0)* | Windows 11 Mica backdrop and frameless Snap-enabled titlebar; build from source for `v0.4.0` (unsigned) |
-| **Android** (`arm64`) | [ai-terrarium-v0.2.0-android-arm64.apk](https://github.com/hbdzh/ai-terrarium/releases/download/v0.2.0/ai-terrarium-v0.2.0-android-arm64.apk) *(v0.2.0)* | Responsive phone, foldable, and tablet split-pane layout; build from source for `v0.4.0` (debug-signed) |
+| **Windows** (`x64`) | [ai-terrarium-v0.4.0-windows-x64.exe](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.0/ai-terrarium-v0.4.0-windows-x64.exe) | Windows 11 Mica backdrop and frameless Snap-enabled titlebar; unsigned (may trigger a SmartScreen warning on first launch) |
+| **Android** (`arm64`) | [ai-terrarium-v0.4.0-android-arm64.apk](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.0/ai-terrarium-v0.4.0-android-arm64.apk) | Responsive phone, foldable, and tablet split-pane layout; debug-signed |
 
 <a id="getting-started"></a>
 
