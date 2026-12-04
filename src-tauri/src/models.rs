@@ -18,6 +18,10 @@ fn default_local_api_port() -> u16 {
     17890
 }
 
+fn default_close_to_tray() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AuxModelConfig {
@@ -53,6 +57,8 @@ pub struct UiPrefs {
     pub local_api_token: String,
     #[serde(default)]
     pub aux_model: Option<AuxModelConfig>,
+    #[serde(default = "default_close_to_tray")]
+    pub close_to_tray: bool,
 }
 
 impl Default for UiPrefs {
@@ -66,6 +72,7 @@ impl Default for UiPrefs {
             local_api_port: default_local_api_port(),
             local_api_token: String::new(),
             aux_model: None,
+            close_to_tray: default_close_to_tray(),
         }
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "ai-terrarium"
-version = "0.4.0"
+version = "0.4.1"
 description = "AI Terrarium - Dual-Agent Autonomous Evolution Space"
 authors = ["AI Terrarium"]
 edition = "2021"
@@ -31,6 +31,9 @@ tauri-plugin-os = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-clipboard-manager = "2"
+
+[target.'cfg(all(any(target_os = "windows", target_os = "macos"), not(target_env = "ohos")))'.dependencies]
+tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
 
 [target.'cfg(target_env = "ohos")'.dependencies]
 napi-ohos = "1"

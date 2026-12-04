@@ -258,8 +258,10 @@ let saveUiPrefsTimer: number | null = null;
 function scheduleSaveUiPrefs() {
   if (!uiPrefsLoaded) return;
   if (saveUiPrefsTimer) window.clearTimeout(saveUiPrefsTimer);
-  saveUiPrefsTimer = window.setTimeout(() => {
+  saveUiPrefsTimer = window.setTimeout(async () => {
+    const latest = await invoke<UiPrefs>("get_ui_prefs").catch(() => null);
     const prefs: UiPrefs = {
+      ...(latest ?? {}),
       leftSidebarOpen: desktopLeftSidebarOpen.value,
       inspectorOpen: desktopInspectorOpen.value,
       inspectorWidthPct: inspectorWidthPct.value,
@@ -548,8 +550,11 @@ async function execContextAction(action: "cut" | "copy" | "paste" | "selectAll")
 
 let uninstallGlobalTooltip: (() => void) | null = null;
 let stopOhosWs: (() => void) | null = null;
+let unlistenOpenSettings: (() => void) | null = null;
 
 onUnmounted(() => {
+  unlistenOpenSettings?.();
+  unlistenOpenSettings = null;
   stopOhosWs?.();
   stopOhosWs = null;
   uninstallGlobalTooltip?.();
@@ -1064,6 +1069,13 @@ onMounted(async () => {
     }
     return false;
   };
+  listen("terrarium://open-settings", () => {
+    settingsOpen.value = true;
+  })
+    .then((unlisten) => {
+      unlistenOpenSettings = unlisten;
+    })
+    .catch(() => {});
   if (isHarmonyOS) {
     const hasBackTarget = computed(
       () =>
@@ -1107,6 +1119,13 @@ onMounted(async () => {
   const ch = new Channel<StreamEvent>();
   ch.onmessage = handleStreamEvent;
 
+  listen("terrarium://open-settings", () => {
+    settingsOpen.value = true;
+  })
+    .then((unlisten) => {
+      unlistenOpenSettings = unlisten;
+    })
+    .catch(() => {});
   if (isHarmonyOS) {
     let wsInstance: WebSocket | null = null;
     let wsPortCached: number | null = null;

@@ -12,6 +12,8 @@ mod snapshot;
 mod tag_specs;
 #[cfg(target_env = "ohos")]
 mod ohos_compat;
+#[cfg(all(any(target_os = "windows", target_os = "macos"), not(target_env = "ohos")))]
+mod tray;
 #[cfg(target_os = "windows")]
 mod win_chrome;
 
@@ -487,8 +489,29 @@ fn get_ui_prefs(state: State<'_, AppState>) -> Result<UiPrefs, String> {
 }
 
 #[tauri::command]
-async fn save_ui_prefs(state: State<'_, AppState>, prefs: UiPrefs) -> Result<(), String> {
+async fn save_ui_prefs(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    prefs: UiPrefs,
+) -> Result<(), String> {
     state.db.save_ui_prefs(&prefs).map_err(|e| e.to_string())?;
+    #[cfg(all(any(target_os = "windows", target_os = "macos"), not(target_env = "ohos")))]
+    {
+        if let Some(ctrl) = app.try_state::<Arc<tray::TrayController>>() {
+            ctrl.set_close_to_tray(prefs.close_to_tray);
+        }
+    }
+    #[cfg(target_env = "ohos")]
+    {
+        let _ = app;
+        ohos_compat::set_close_to_tray(prefs.close_to_tray);
+        ohos_compat::call_ui_bridge(serde_json::json!({
+            "action": "setCloseToTray",
+            "enabled": prefs.close_to_tray,
+        }));
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_env = "ohos")))]
+    let _ = app;
     state
         .local_api
         .sync_config(
@@ -1335,6 +1358,16 @@ pub fn run() {
 
             let ui_prefs = db.get_ui_prefs().unwrap_or_default();
             let initial_theme = ui_prefs.theme_preference.clone();
+            let initial_close_to_tray = ui_prefs.close_to_tray;
+            #[cfg(target_env = "ohos")]
+            {
+                ohos_compat::set_engine(Arc::clone(&engine));
+                ohos_compat::set_close_to_tray(initial_close_to_tray);
+                ohos_compat::call_ui_bridge(serde_json::json!({
+                    "action": "setCloseToTray",
+                    "enabled": initial_close_to_tray,
+                }));
+            }
             let local_api = Arc::new(LocalApiManager::new());
             if ui_prefs.enable_local_api {
                 let api_mgr = Arc::clone(&local_api);
@@ -1348,6 +1381,16 @@ pub fn run() {
                         .await;
                 });
             }
+            #[cfg(all(any(target_os = "windows", target_os = "macos"), not(target_env = "ohos")))]
+            {
+                if let Ok(tray_ctrl) =
+                    tray::setup_tray(app.handle(), Arc::clone(&engine), initial_close_to_tray)
+                {
+                    app.manage(tray_ctrl);
+                }
+            }
+            #[cfg(not(all(any(target_os = "windows", target_os = "macos"), not(target_env = "ohos"))))]
+            let _ = initial_close_to_tray;
             app.manage(AppState {
                 db,
                 engine,
@@ -1461,6 +1504,35 @@ pub fn run() {
             save_custom_model_price,
             delete_custom_model_price,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            #[cfg(all(any(target_os = "windows", target_os = "macos"), not(target_env = "ohos")))]
+            match event {
+                tauri::RunEvent::WindowEvent {
+                    label,
+                    event: tauri::WindowEvent::CloseRequested { api, .. },
+                    ..
+                } if label == "main" => {
+                    if let Some(ctrl) = app.try_state::<Arc<tray::TrayController>>() {
+                        if ctrl.should_close_to_tray() {
+                            api.prevent_close();
+                            if let Some(win) = app.get_webview_window(&label) {
+                                let _ = win.hide();
+                            }
+                        }
+                    }
+                }
+                #[cfg(target_os = "macos")]
+                tauri::RunEvent::Reopen {
+                    has_visible_windows: false,
+                    ..
+                } => {
+                    tray::show_and_focus_main_window(app);
+                }
+                _ => {}
+            }
+            #[cfg(not(all(any(target_os = "windows", target_os = "macos"), not(target_env = "ohos"))))]
+            let _ = (app, event);
+        });
 }

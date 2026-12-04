@@ -25,7 +25,7 @@ import {
 } from "../utils/config";
 import { themePreference, setThemePreference } from "../utils/theme";
 import { titlebarLayoutMode, setTitlebarLayoutMode, type TitlebarLayoutMode } from "../utils/layout";
-import { isWindows } from "../utils/platform";
+import { isDesktopOS, isWindows } from "../utils/platform";
 import { MECHANIC_DESCRIPTIONS } from "../constants/mechanicDescriptions";
 import AdaptiveModal from "./ui/AdaptiveModal.vue";
 import CustomSelect from "./ui/CustomSelect.vue";
@@ -117,6 +117,8 @@ const enableLocalApiDraft = ref(false);
 const localApiPortDraft = ref(17890);
 const localApiTokenDraft = ref("");
 const auxModelProfileIdDraft = ref("");
+const closeToTrayDraft = ref(true);
+const showCloseToTrayOption = ref(isDesktopOS);
 const localApiInitialSnapshot = ref("");
 const loadedUiPrefsBase = ref<UiPrefs | null>(null);
 
@@ -128,11 +130,13 @@ async function loadLocalApiPrefs() {
     localApiPortDraft.value = prefs.localApiPort || 17890;
     localApiTokenDraft.value = prefs.localApiToken ?? "";
     auxModelProfileIdDraft.value = prefs.auxModel?.apiProfileId ?? "";
+    closeToTrayDraft.value = prefs.closeToTray ?? true;
     localApiInitialSnapshot.value = JSON.stringify({
       enableLocalApi: enableLocalApiDraft.value,
       localApiPort: localApiPortDraft.value,
       localApiToken: localApiTokenDraft.value,
       auxModelProfileId: auxModelProfileIdDraft.value,
+      closeToTray: closeToTrayDraft.value,
     });
   } catch {
     // ignore
@@ -254,6 +258,7 @@ watch(
       const firstReadyIdx = built.findIndex((p) => p.apiKey.trim().length > 0);
       selectedProfileIdx.value = firstReadyIdx >= 0 ? firstReadyIdx : 0;
       confirmDiscardOpen.value = false;
+      showCloseToTrayOption.value = isDesktopOS;
       loadCoreEnginePrompt();
       loadLocalApiPrefs();
     }
@@ -274,6 +279,7 @@ const isDirty = computed(() => {
       localApiPort: localApiPortDraft.value,
       localApiToken: localApiTokenDraft.value,
       auxModelProfileId: auxModelProfileIdDraft.value,
+      closeToTray: closeToTrayDraft.value,
     }) !== localApiInitialSnapshot.value;
   return draftChanged || profilesChanged || coreChanged || localApiChanged;
 });
@@ -479,6 +485,7 @@ async function handleSave() {
     localApiPort: localApiPortDraft.value,
     localApiToken: localApiTokenDraft.value,
     auxModelProfileId: auxModelProfileIdDraft.value,
+    closeToTray: closeToTrayDraft.value,
   });
   const auxProf = auxModelProfileIdDraft.value
     ? normalizedProfiles.find((p) => p.id === auxModelProfileIdDraft.value)
@@ -505,6 +512,7 @@ async function handleSave() {
         localApiPort: Math.min(65535, Math.max(1024, Math.round(localApiPortDraft.value || 17890))),
         localApiToken: localApiTokenDraft.value.trim(),
         auxModel: resolvedAuxModel,
+        closeToTray: closeToTrayDraft.value,
       };
       await invoke("save_ui_prefs", { prefs: nextPrefs });
     } catch (err: any) {
@@ -1186,6 +1194,18 @@ defineExpose({
                     {{ modeOpt.label }}
                   </button>
                 </div>
+              </div>
+            </div>
+
+            <div v-if="showCloseToTrayOption" class="pt-4 border-t border-[#ECECF0]">
+              <div class="flex items-center justify-between gap-3">
+                <div>
+                  <div class="text-[13px] font-medium text-[#25262A]">关闭窗口时最小化到系统托盘</div>
+                  <div class="text-[11.5px] text-[#858A95] mt-0.5">
+                    开启后点击关闭按钮将隐藏窗口并驻留托盘后台运行，可通过托盘菜单彻底退出
+                  </div>
+                </div>
+                <ToggleSwitch v-model="closeToTrayDraft" />
               </div>
             </div>
 

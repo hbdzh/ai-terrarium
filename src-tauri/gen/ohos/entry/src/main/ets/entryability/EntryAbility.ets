@@ -2,8 +2,10 @@ import { RustAbility } from '@ohos-rs/ability'
 import Want from '@ohos.app.ability.Want'
 import { AbilityConstant } from '@kit.AbilityKit';
 import { KeyboardAvoidMode } from '@kit.ArkUI';
-import { deviceInfo } from '@kit.BasicServicesKit';
+import { deviceInfo, emitter } from '@kit.BasicServicesKit';
+import { image } from '@kit.ImageKit';
 import { vibrator } from '@kit.SensorServiceKit';
+import { statusBarManager } from '@kit.StatusBarExtensionKit';
 import window from '@ohos.window';
 import picker from '@ohos.file.picker';
 import fileIo from '@ohos.file.fs';
@@ -19,9 +21,10 @@ interface FileBridgeRequest {
 }
 
 interface UiBridgeRequest {
-  action: 'setStatusBar' | 'haptic';
+  action: 'setStatusBar' | 'haptic' | 'setCloseToTray' | 'quitApp';
   lightIcons?: boolean;
   kind?: string;
+  enabled?: boolean;
 }
 
 export default class EntryAbility extends RustAbility {
@@ -32,10 +35,130 @@ export default class EntryAbility extends RustAbility {
   private mainWin: window.Window | null = null;
   private keyboardHeightVp: number = 0;
   private lastInsetsJson: string = '';
+  private trayRegistered: boolean = false;
+  private closeToTray: boolean = true;
+  private isQuitting: boolean = false;
+  private statusBarClickHandler = (_eventData: emitter.EventData): void => {
+    this.restoreMainWindow();
+  };
 
   private isDesktopDevice(): boolean {
     const t = (deviceInfo.deviceType || '').toLowerCase();
     return t === '2in1' || t === 'pc' || t === 'desktop';
+  }
+
+  private async loadRawPixelMap(fileName: string): Promise<image.PixelMap> {
+    const rawBytes = await this.context.resourceManager.getRawFileContent(fileName);
+    const buffer = rawBytes.buffer.slice(rawBytes.byteOffset, rawBytes.byteOffset + rawBytes.byteLength);
+    const imgSource = image.createImageSource(buffer);
+    try {
+      return await imgSource.createPixelMap();
+    } finally {
+      imgSource.release().catch(() => {});
+    }
+  }
+
+  private async setupStatusBarTray(): Promise<void> {
+    if (this.trayRegistered || !this.isDesktopDevice()) {
+      return;
+    }
+    if (!canIUse('SystemCapability.PCService.StatusBarManager')) {
+      return;
+    }
+    try {
+      const whitePixelMap = await this.loadRawPixelMap('tray_white.png');
+      const blackPixelMap = await this.loadRawPixelMap('tray_black.png');
+
+      const icon: statusBarManager.StatusBarIcon = {
+        white: whitePixelMap,
+        black: blackPixelMap
+      };
+
+      const operation: statusBarManager.QuickOperation = {
+        abilityName: '',
+        moduleName: 'entry',
+        title: 'AI Terrarium',
+        height: 200
+      };
+
+      const showMenuItem: statusBarManager.StatusBarMenuItem = {
+        title: '显示主窗口',
+        menuAction: {
+          abilityName: 'EntryAbility'
+        }
+      };
+
+      const quitMenuItem: statusBarManager.StatusBarMenuItem = {
+        title: '退出 AI Terrarium',
+        menuAction: {
+          abilityName: 'TrayQuitAbility'
+        }
+      };
+
+      const groupMenus: Array<statusBarManager.StatusBarGroupMenu> = [[showMenuItem, quitMenuItem]];
+
+      const item: statusBarManager.StatusBarItem = {
+        icons: icon,
+        quickOperation: operation,
+        statusBarGroupMenu: groupMenus
+      };
+
+      statusBarManager.on('statusBarIconClick', this.statusBarClickHandler);
+      statusBarManager.addToStatusBar(this.context, item);
+      this.trayRegistered = true;
+    } catch {
+      // Ignore if status bar tray is unsupported on current device/OS build
+    }
+  }
+
+  private cleanupStatusBarTray(): void {
+    if (!this.trayRegistered) {
+      return;
+    }
+    this.trayRegistered = false;
+    try {
+      statusBarManager.off('statusBarIconClick', this.statusBarClickHandler);
+    } catch {
+      // Ignore listener removal errors
+    }
+    try {
+      statusBarManager.removeFromStatusBar(this.context);
+    } catch {
+      // Ignore removal errors
+    }
+  }
+
+  private restoreWindowOnly(): void {
+    if (!this.mainWin) {
+      return;
+    }
+    try {
+      this.mainWin.restore().catch(() => {});
+      this.mainWin.showWindow().catch(() => {});
+    } catch {
+      // Ignore if main window is unavailable
+    }
+  }
+
+  private restoreMainWindow(): void {
+    this.restoreWindowOnly();
+    try {
+      const want: Want = {
+        bundleName: this.context.abilityInfo.bundleName,
+        abilityName: 'EntryAbility'
+      };
+      this.context.startAbility(want).catch(() => {});
+    } catch {
+      // Ignore startAbility errors
+    }
+  }
+
+  private hideOrMinimizeMainWindow(): void {
+    this.context.hideAbility().catch(() => {
+      if (this.mainWin) {
+        this.mainWin.minimize().catch(() => {});
+      }
+    });
   }
 
   private pushWindowInsets(win: window.Window): void {
@@ -100,6 +223,14 @@ export default class EntryAbility extends RustAbility {
             { type: 'preset', effectId, count: 1 },
             { usage: 'touch' }
           ).catch(() => {});
+        } else if (req.action === 'setCloseToTray') {
+          this.closeToTray = Boolean(req.enabled);
+        } else if (req.action === 'quitApp') {
+          this.isQuitting = true;
+          this.cleanupStatusBarTray();
+          this.context.getApplicationContext().killAllProcesses().catch(() => {
+            this.context.terminateSelf().catch(() => {});
+          });
         }
       } catch {
         // Ignore malformed UI bridge requests
@@ -265,6 +396,38 @@ export default class EntryAbility extends RustAbility {
       } catch {
         // Ignore if unsupported
       }
+    } else {
+      this.setupStatusBarTray().catch(() => {});
     }
+  }
+
+  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    super.onNewWant(want, launchParam);
+    if (this.isDesktopDevice()) {
+      this.restoreWindowOnly();
+    }
+  }
+
+  onPrepareToTerminate(): boolean {
+    if (this.isQuitting || !this.isDesktopDevice() || !this.trayRegistered) {
+      return false;
+    }
+    let shouldMinimizeToTray = this.closeToTray;
+    try {
+      shouldMinimizeToTray = nativeLib.getOhosCloseToTray();
+    } catch {
+      // Keep cached closeToTray value
+    }
+    if (!shouldMinimizeToTray) {
+      this.cleanupStatusBarTray();
+      return false;
+    }
+    this.hideOrMinimizeMainWindow();
+    return true;
+  }
+
+  onDestroy(): void | Promise<void> {
+    this.cleanupStatusBarTray();
+    return super.onDestroy();
   }
 }

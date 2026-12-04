@@ -152,10 +152,50 @@ pub fn call_ui_bridge(payload: serde_json::Value) {
 }
 
 static APP_HANDLE: OnceLock<tauri::AppHandle> = OnceLock::new();
+static APP_ENGINE: OnceLock<Arc<crate::engine::TerrariumEngine>> = OnceLock::new();
 static BACK_INTERCEPT_ACTIVE: AtomicBool = AtomicBool::new(false);
+static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 
 pub fn set_app_handle(app: tauri::AppHandle) {
     let _ = APP_HANDLE.set(app);
+}
+
+pub fn set_engine(engine: Arc<crate::engine::TerrariumEngine>) {
+    let _ = APP_ENGINE.set(engine);
+}
+
+pub fn set_close_to_tray(enabled: bool) {
+    CLOSE_TO_TRAY.store(enabled, Ordering::Relaxed);
+}
+
+#[napi]
+pub fn get_ohos_close_to_tray() -> bool {
+    CLOSE_TO_TRAY.load(Ordering::Relaxed)
+}
+
+#[napi]
+pub fn on_ohos_tray_action(action: String) {
+    match action.as_str() {
+        "open_settings" => {
+            if let Some(app) = APP_HANDLE.get() {
+                let _ = app.emit("terrarium://open-settings", ());
+            }
+        }
+        "prepare_quit" => {
+            if let Some(engine) = APP_ENGINE.get() {
+                let eng = Arc::clone(engine);
+                tauri::async_runtime::spawn(async move {
+                    if matches!(
+                        eng.current_state(),
+                        crate::models::EngineState::Running | crate::models::EngineState::Stepping
+                    ) {
+                        eng.pause(None).await;
+                    }
+                });
+            }
+        }
+        _ => {}
+    }
 }
 
 pub fn set_back_intercept_active(active: bool) {

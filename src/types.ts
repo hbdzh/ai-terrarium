@@ -425,6 +425,7 @@ export interface UiPrefs {
   localApiPort?: number;
   localApiToken?: string;
   auxModel?: AuxModelConfig | null;
+  closeToTray?: boolean;
 }
 
 export interface ModelPriceEntry {
