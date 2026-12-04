@@ -1359,7 +1359,7 @@ pub fn run() {
             if let Some(win) = app.get_webview_window("main") {
                 win_chrome::setup_windows_chrome(&win, &initial_theme);
             }
-            // On macOS, apply subtle flat matte UnderWindowBackground vibrancy with Active state (~16-20% desktop bleed, avoiding macOS 26 Liquid Glass glossy rim on Effect::Sidebar)
+            // On macOS, apply FullScreenUI vibrancy with Active state paired with a crisp white frost tint in LeftSidebar (avoids dull grey tone of UnderWindowBackground and Liquid Glass rim of Effect::Sidebar)
             #[cfg(target_os = "macos")]
             if let Some(win) = app.get_webview_window("main") {
                 use tauri::window::{Effect, EffectState, EffectsBuilder};
@@ -1371,7 +1371,7 @@ pub fn run() {
                 let _ = win.set_theme(t);
                 let _ = win.set_effects(
                     EffectsBuilder::new()
-                        .effect(Effect::UnderWindowBackground)
+                        .effect(Effect::FullScreenUI)
                         .state(EffectState::Active)
                         .build(),
                 );

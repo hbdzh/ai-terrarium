@@ -149,7 +149,9 @@ function cancelDelete() {
       (isWindows || isMacOS || isHarmonyDesktop) && !inSheet
         ? isWindows
           ? 'bg-transparent'
-          : 'bg-transparent border-r border-black/[0.06] dark:border-white/[0.08]'
+          : isMacOS
+            ? 'bg-white/62 dark:bg-[#141418]/45 border-r border-black/[0.06] dark:border-white/[0.08]'
+            : 'bg-transparent border-r border-black/[0.06] dark:border-white/[0.08]'
         : 'bg-[#F9F9FB] border-r border-black/[0.035]'
     "
   >
