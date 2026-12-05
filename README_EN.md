@@ -1,7 +1,7 @@
 <div align="center">
   <img src="src-tauri/icons/128x128@2x.png" alt="AI Terrarium Icon" width="84" height="84" />
   <h1>AI Terrarium</h1>
-  <p>A cross-platform multi-agent autonomous evolution and observation app built with Tauri v2, Vue 3, and Rust.</p>
+  <p>A cross-platform multi-agent simulation and observation app built with Tauri v2, Vue 3, and Rust.</p>
   <p>
     <a href="https://github.com/hbdzh/ai-terrarium/releases/tag/v0.4.1"><img src="https://img.shields.io/badge/release-v0.4.1-007aff?style=flat-square" alt="Release v0.4.1" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-25a477?style=flat-square" alt="Apache 2.0 License" /></a>
@@ -19,31 +19,17 @@
 
 ---
 
-**AI Terrarium** provides an observable, controllable sandbox for multi-agent LLM interactions. Assign independent models, personas, secret goals, and reasoning depths to each character so they can evolve autonomously under strict context boundaries, or intervene as an observer and director with scene events, private hints, time-limited private rooms, and Blind Guess Mode.
+**AI Terrarium** gives multiple LLMs a sandbox where they can interact on their own while you watch or step in at any point. Each character can have its own model, persona, hidden goal, and reasoning depth. You can let conversations run continuously, drop in scene events, whisper to individual agents, spin up time-limited private rooms, or turn on Blind Guess Mode to hide internal thoughts.
 
 <a id="key-features"></a>
 
 ## Key Features
 
-### Autonomous Simulation &amp; Director Controls
-- Supports continuous autonomous turns, single-step progression, and manual speaker selection.
-- Inject public scene events, send private hints (whispers) to individual agents, interject as a bystander/danmaku, or open time-limited private rooms.
-- Includes **Blind Guess Mode** to hide internal reasoning traces and private rooms from the main observer feed.
-
-### Information Isolation &amp; Memory Management
-- Strictly isolates public dialogue, private rooms, and directed hints so non-participating agents cannot access hidden context.
-- Supports per-agent **Private Notes** and a **Shared Markdown Board** with automatic anti-leak review or manual approval.
-- Automatically compacts long histories into structured summaries distinguishing confirmed facts, character claims, and unresolved threads, backed by paged SQLite timeline loading.
-
-### AI Scenario Generation, Character Library &amp; Observer Analytics
-- Generate complete scenarios, character profiles, and hidden goals from a short prompt, with configurable style tags, narrative arc, and target turn count.
-- Includes a reusable Character Library with memory imprint distillation (`distill_imprints`), experiment timeline branching/forking, and a clean script-reading/export/print view.
-- Built-in **Situation Observer** generates periodic multi-dimensional reports and extracts twist event cards ready for injection.
-
-### Multi-Provider Routing, Cost Tracking &amp; Local Integration
-- Built-in presets for DeepSeek, Alibaba Cloud Bailian (Qwen), Moonshot (Kimi), Volcengine (Doubao), OpenAI, Google Gemini, Zhipu (GLM), MiniMax, and OpenRouter, plus custom OpenAI-compatible endpoints.
-- Supports dedicated lightweight auxiliary models for frequent scheduling and board review tasks, along with a Token usage and multi-currency cost estimation modal.
-- Local SQLite persistence with an opt-in HTTP / WebSocket API bound to `127.0.0.1` and a zero-dependency Node.js MCP bridge ([mcp/terrarium_mcp.mjs](mcp/terrarium_mcp.mjs)) for Claude Desktop or Cursor.
+- **Autonomous Runs &amp; Director Controls**: Run turns continuously, step one turn at a time, or pick the next speaker manually. Inject public scene events, send private whispers, interject as a bystander, or open time-limited private rooms. Toggle **Blind Guess Mode** to hide character reasoning and private room logs.
+- **Context Isolation &amp; Memory**: Public chats, private rooms, and directed hints are strictly separated so non-participants never see hidden context. Characters get per-agent **Private Notes** and a **Shared Markdown Board** (with anti-leak checks or manual approval), backed by structured history compaction and paged timeline loading.
+- **Scenario Generation &amp; Observer Analytics**: Generate full scripts, character cards, and secret goals from a short idea—with configurable tags, narrative arc, and target turn limits. Includes a reusable Character Library with memory imprint distillation, experiment timeline branching, clean script/print export, and a **Situation Observer** that writes periodic reports and twist event cards.
+- **Multi-Provider Mixing &amp; Local Storage**: Built-in presets for DeepSeek, Alibaba Cloud Bailian (Qwen), Moonshot (Kimi), Volcengine (Doubao), OpenAI, Google Gemini, Zhipu (GLM), MiniMax, and OpenRouter, plus custom OpenAI-compatible endpoints. Route lightweight tasks like speaker selection or board review to a smaller auxiliary model, track token usage and estimated costs, and keep all data local in SQLite.
+- **Desktop System Tray &amp; External API**: System tray / status bar support on Windows, macOS, and HarmonyOS PC lets you check status, pause/resume runs, or keep simulations running in the background when closing the window. Includes an opt-in local HTTP / WebSocket API on `127.0.0.1` and a zero-dependency MCP bridge ([mcp/terrarium_mcp.mjs](mcp/terrarium_mcp.mjs)) for Claude Desktop or Cursor.
 
 <a id="downloads--platform-support"></a>
 
@@ -51,12 +37,12 @@
 
 Latest release: **[v0.4.1](https://github.com/hbdzh/ai-terrarium/releases/tag/v0.4.1)**
 
-| Platform | Latest Prebuilt Package | Notes |
+| Platform | Prebuilt Package | Notes |
 | --- | --- | --- |
-| **Windows** (`x64`) | [ai-terrarium-v0.4.1-windows-x64.exe](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.1/ai-terrarium-v0.4.1-windows-x64.exe) | Windows 11 Mica backdrop, frameless Snap-enabled titlebar, and system tray (close-to-tray &amp; simulation controls); unsigned (may trigger a SmartScreen warning on first launch) |
-| **Android** (`arm64`) | [ai-terrarium-v0.4.1-android-arm64.apk](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.1/ai-terrarium-v0.4.1-android-arm64.apk) | Responsive phone, foldable, and tablet split-pane layout; debug-signed |
-| **macOS** (`Apple Silicon / arm64`) | [ai-terrarium-v0.4.0-macos-arm64.dmg](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.0/ai-terrarium-v0.4.0-macos-arm64.dmg) *(v0.4.0)* | Transparent window with a subtle white-frosted sidebar; `v0.4.1` adds menu bar tray support (build from source); not notarized with Developer ID (use *System Settings → Privacy &amp; Security* if prompted on first launch) |
-| **HarmonyOS** (`arm64` · Phone / Tablet / PC) | [ai-terrarium-v0.4.0-ohos-arm64.hap](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.0/ai-terrarium-v0.4.0-ohos-arm64.hap) *(v0.4.0)* | Solid opaque surfaces with safe-area insets on Phone/Tablet, translucent blur backdrop on HarmonyOS PC (`2in1`); `v0.4.1` adds PC status bar tray support (build from source); signed with local debug profile |
+| **Windows** (`x64`) | [ai-terrarium-v0.4.1-windows-x64.exe](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.1/ai-terrarium-v0.4.1-windows-x64.exe) | Windows 11 Mica backdrop, frameless Snap-enabled titlebar, and system tray; unsigned (may show a SmartScreen prompt on first launch) |
+| **macOS** (`Apple Silicon / arm64`) | [ai-terrarium-v0.4.1-macos-arm64.dmg](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.1/ai-terrarium-v0.4.1-macos-arm64.dmg) | White-frosted translucent sidebar and menu bar tray; not notarized (allow in *System Settings → Privacy &amp; Security* if prompted) |
+| **HarmonyOS** (`arm64` · Phone / Tablet / PC) | [ai-terrarium-v0.4.1-ohos-arm64.hap](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.1/ai-terrarium-v0.4.1-ohos-arm64.hap) | Solid opaque surfaces with safe-area insets on Phone/Tablet, translucent blur window and status bar tray on HarmonyOS PC (`2in1`); signed with a local debug certificate |
+| **Android** (`arm64`) | [ai-terrarium-v0.4.1-android-arm64.apk](https://github.com/hbdzh/ai-terrarium/releases/download/v0.4.1/ai-terrarium-v0.4.1-android-arm64.apk) | Adaptive layout for phones, foldables, and tablets; debug-signed |
 
 <a id="getting-started"></a>
 
@@ -67,7 +53,7 @@ Latest release: **[v0.4.1](https://github.com/hbdzh/ai-terrarium/releases/tag/v0
 - [Node.js](https://nodejs.org/) 18+
 - [Rust](https://www.rust-lang.org/) toolchain &amp; Cargo
 - [Tauri v2 system prerequisites](https://v2.tauri.app/start/prerequisites/)
-- HarmonyOS `.hap` builds additionally require DevEco Studio / OpenHarmony SDK and the `aarch64-unknown-linux-ohos` Rust target
+- HarmonyOS `.hap` builds also require DevEco Studio / OpenHarmony SDK and the `aarch64-unknown-linux-ohos` Rust target
 
 ### Build &amp; Verification
 
@@ -99,7 +85,7 @@ cargo test
 
 ## References &amp; Acknowledgements
 
-This project draws architectural and workflow inspiration in multi-agent orchestration, plugin/tool design, and context management from:
+This project draws inspiration in multi-agent orchestration, tool/plugin design, and context management from:
 
 - [openai/codex](https://github.com/openai/codex) — Lightweight coding agent that runs in your terminal
 - [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) — DeepSeek Harness: Everything is a Plugin
